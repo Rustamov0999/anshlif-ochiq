@@ -1,0 +1,246 @@
+name: Anshlif yig'ish
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  windows:
+    name: Windows
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Kutubxonalarni o'rnatish
+        run: pip install -r requirements.txt pyinstaller pytest
+
+      - name: Testlar (yadro, baza, server, qotgan jarayonni tiklash)
+        timeout-minutes: 15
+        run: python -m pytest -q -p no:warnings -v tests
+
+      - name: Versiya
+        shell: pwsh
+        run: |
+          $v = "2.${{ github.run_number }}"
+          "VERSION = `"$v`"" | Out-File -Encoding utf8 anshlif\_version.py
+          python make_version.py $v version.txt
+          "ANSHLIF_VER=$v" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
+
+      - name: Anshlif yig'ish (papka)
+        run: >
+          pyinstaller --noconfirm --onedir --windowed --name Anshlif
+          --icon assets/anshlif.ico --version-file version.txt --splash assets/splash.png
+          --add-data "web;web"
+          --collect-all skimage --collect-submodules scipy.ndimage
+          --hidden-import anshlif.engine --hidden-import anshlif.jobs --hidden-import anshlif.server --hidden-import anshlif.db
+          --distpath dist_dir --workpath build_dir
+          anshlif_main.py
+
+      - name: Tekshirish — yig'ilgan dastur (yadro, baza, Edge oynasi, sahifa)
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          $env:ANSHLIF_SMOKE = "$PWD\smoke.txt"; $env:ANSHLIF_DATA = "$PWD\smokedata"
+          $p = Start-Process dist_dir\Anshlif\Anshlif.exe -PassThru
+          for ($i = 0; $i -lt 300 -and -not (Test-Path smoke.txt); $i++) { Start-Sleep 1 }
+          Start-Sleep 2
+          Get-Process Anshlif -ErrorAction SilentlyContinue | Stop-Process -Force
+          Write-Host "---- log.txt ----"; Get-Content "$env:LOCALAPPDATA\Anshlif\log.txt" -ErrorAction SilentlyContinue | Select-Object -Last 40
+          $r = Get-Content smoke.txt -ErrorAction Stop
+          Write-Host "Natija: $r"
+          if ($r -ne "True") { throw "Anshlif.exe tekshiruvdan o'tmadi: $r" }
+
+      - name: O'rnatuvchi (Inno Setup)
+        shell: pwsh
+        run: |
+          choco install innosetup -y --no-progress
+          & "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe" "/DAppVersion=$env:ANSHLIF_VER" installer.iss
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Tekshirish — o'rnatilgan dastur
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          Start-Process dist\Anshlif-Setup.exe -ArgumentList "/VERYSILENT","/SUPPRESSMSGBOXES","/NORESTART","/CURRENTUSER" -Wait
+          $exe = "$env:LOCALAPPDATA\Programs\Anshlif\Anshlif.exe"
+          if (-not (Test-Path $exe)) { throw "o'rnatilmadi: $exe" }
+          Remove-Item smoke.txt -ErrorAction SilentlyContinue
+          $env:ANSHLIF_SMOKE = "$PWD\smoke.txt"; $env:ANSHLIF_DATA = "$PWD\smokedata2"
+          Start-Process $exe
+          for ($i = 0; $i -lt 300 -and -not (Test-Path smoke.txt); $i++) { Start-Sleep 1 }
+          Get-Process Anshlif -ErrorAction SilentlyContinue | Stop-Process -Force
+          $r = Get-Content smoke.txt -ErrorAction Stop
+          Write-Host "O'rnatilgan: $r"
+          if ($r -ne "True") { throw "o'rnatilgan dastur ishlamadi: $r" }
+
+      - name: Ko'chma zip — dastur + kutubxonalar + baza (data papkasi) birga
+        shell: pwsh
+        run: |
+          New-Item staging -ItemType Directory -Force | Out-Null
+          Copy-Item dist_dir\Anshlif staging\Anshlif -Recurse
+          New-Item staging\Anshlif\data -ItemType Directory -Force | Out-Null
+          # базу в zip НЕ кладём: при распаковке новой версии поверх старой папки она затёрла бы метки пользователя.
+          # Программа сама создаёт data\anshlif.db с библиотекой минералов при первом запуске.
+          Set-Content -Path "staging\Anshlif\data\Здесь хранится память программы.txt" -Value "Папка данных Anshlif: база anshlif.db (метки, образцы, библиотека), резервные копии и журнал. Не удаляйте эту папку." -Encoding utf8
+          $t = @(
+            "Anshlif — анализ рудных аншлифов (портативная версия)",
+            "",
+            "Запуск: откройте Anshlif.exe. Установка и интернет не нужны.",
+            "",
+            "Всё лежит вместе в этой папке:",
+            "  Anshlif.exe      — программа",
+            "  _internal\       — библиотеки (Python, OpenCV, numpy, scikit-image) — не удалять",
+            "  data\anshlif.db  — база (создаётся при первом запуске): библиотека минералов, ваши метки зёрен (память программы), образцы",
+            "  data\backups\    — ежедневные резервные копии базы (последние 14 дней)",
+            "  data\log\        — журнал работы (log.txt)",
+            "",
+            "Папку целиком можно переносить на другой диск, флешку или компьютер — память переезжает вместе с ней.",
+            "Переход на новую версию: распакуйте новый zip ПОВЕРХ старой папки (с заменой файлов) — папка data с вашими метками сохранится,",
+            "в новом zip базы нет. Или распакуйте в новое место и перенесите туда старую папку data.",
+            "",
+            "Разработчик: Rustamov_Oybek"
+          )
+          Set-Content -Path "staging\Anshlif\Прочтите.txt" -Value $t -Encoding utf8
+          Compress-Archive -Path staging\Anshlif -DestinationPath dist\Anshlif-papka.zip -Force
+          Get-ChildItem dist | Format-Table Name, Length
+
+      - name: Tekshirish — ko'chma zip (baza data papkasida)
+        timeout-minutes: 8
+        shell: pwsh
+        run: |
+          Expand-Archive dist\Anshlif-papka.zip -DestinationPath ptest -Force
+          Remove-Item smoke.txt -ErrorAction SilentlyContinue
+          Remove-Item Env:ANSHLIF_DATA -ErrorAction SilentlyContinue
+          $env:ANSHLIF_SMOKE = "$PWD\smoke.txt"; $env:ANSHLIF_SMOKE_NOWINDOW = "1"
+          Start-Process ptest\Anshlif\Anshlif.exe
+          for ($i = 0; $i -lt 200 -and -not (Test-Path smoke.txt); $i++) { Start-Sleep 1 }
+          Get-Process Anshlif -ErrorAction SilentlyContinue | Stop-Process -Force
+          $r = Get-Content smoke.txt -ErrorAction Stop
+          Get-ChildItem -Recurse ptest\Anshlif\data | Format-Table FullName, Length
+          $j = Get-Content ptest\Anshlif\data\log\log.txt -Raw
+          Write-Host $j
+          if ($r -ne "True") { throw "ko'chma dastur ishlamadi: $r" }
+          if ($j -notmatch "портативный режим") { throw "baza data papkasida emas" }
+          if (-not (Test-Path ptest\Anshlif\data\backups)) { throw "zaxira nusxa data papkasida yaratilmadi" }
+
+      - name: Natijani saqlash (Actions)
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: |
+            dist/Anshlif-Setup.exe
+            dist/Anshlif-papka.zip
+
+  mac:
+    name: macOS (${{ matrix.arch }})
+    # Mac не нужен: собирается только по ручному запуску (минуты macOS в 10 раз дороже Windows)
+    if: github.event_name == 'workflow_dispatch'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-latest
+            arch: Apple-Silicon
+          - os: macos-15-intel
+            arch: Intel
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Kutubxonalarni o'rnatish
+        run: pip install -r requirements.txt pyinstaller pytest pillow
+
+      - name: Testlar
+        timeout-minutes: 15
+        run: python -m pytest -q -p no:warnings -v tests
+
+      - name: Anshlif.app yig'ish
+        run: |
+          V="2.${{ github.run_number }}"
+          echo "VERSION = \"$V\"" > anshlif/_version.py
+          pyinstaller --noconfirm --onedir --windowed --name Anshlif \
+            --icon assets/anshlif256.png --osx-bundle-identifier uz.rustamov.anshlif \
+            --add-data "web:web" \
+            --collect-all skimage --collect-submodules scipy.ndimage \
+            --hidden-import anshlif.engine --hidden-import anshlif.jobs --hidden-import anshlif.server --hidden-import anshlif.db \
+            anshlif_main.py
+          P=dist/Anshlif.app/Contents/Info.plist
+          plutil -replace CFBundleShortVersionString -string "$V" "$P"
+          plutil -replace CFBundleVersion -string "$V" "$P"
+          plutil -replace LSUIElement -bool true "$P"          # Dock'da ortiqcha belgi bo'lmasin — oyna brauzerda
+          plutil -replace NSHumanReadableCopyright -string "(c) 2026 Rustamov_Oybek. Разработчик: Rustamov_Oybek" "$P"
+          codesign --force --deep -s - dist/Anshlif.app        # ad-hoc imzo (Apple Silicon uchun majburiy)
+
+      - name: Tekshirish — yig'ilgan dastur (yadro, baza, Chrome oynasi, sahifa)
+        timeout-minutes: 8
+        run: |
+          export ANSHLIF_SMOKE="$PWD/smoke.txt" ANSHLIF_DATA="$PWD/smokedata" ANSHLIF_LOCAL="$PWD/smokelog"
+          ./dist/Anshlif.app/Contents/MacOS/Anshlif &
+          for i in $(seq 1 300); do [ -f smoke.txt ] && break; sleep 1; done
+          sleep 2; pkill -f Anshlif.app || true
+          echo "---- log.txt ----"; tail -40 smokelog/log.txt || true
+          R=$(cat smoke.txt); echo "Natija: $R"
+          [ "$R" = "True" ] || { echo "Anshlif.app tekshiruvdan o'tmadi: $R"; exit 1; }
+
+      - name: DMG o'rnatuvchi
+        run: |
+          mkdir -p dmg && cp -R dist/Anshlif.app dmg/ && ln -s /Applications dmg/Applications
+          cat > "dmg/Установка.txt" <<'TXT'
+          Anshlif — установка (macOS)
+          1) Перетащите Anshlif.app в папку «Программы» (Applications).
+          2) Первый запуск: в «Программах» щёлкните Anshlif правой кнопкой (Control+щелчок) -> Открыть -> Открыть.
+             Если появится «Anshlif повреждён» или «не удаётся открыть», выполните в Терминале
+             xattr -cr /Applications/Anshlif.app
+             и откройте снова. (Программа не подписана Apple.)
+          3) Программа открывается в окне Google Chrome / Microsoft Edge (если их нет — Safari).
+          Данные: ~/Library/Application Support/Anshlif   Отчёты: Документы/Anshlif
+          Разработчик: Rustamov_Oybek (при участии Claude, Anthropic).
+          TXT
+          hdiutil create -volname "Anshlif" -srcfolder dmg -ov -format UDZO "Anshlif-mac-${{ matrix.arch }}.dmg"
+          ls -la *.dmg
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: mac-${{ matrix.arch }}
+          path: Anshlif-mac-${{ matrix.arch }}.dmg
+
+  release:
+    name: Releases
+    needs: [windows, mac]
+    if: always() && needs.windows.result == 'success'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: out
+          merge-multiple: true
+
+      - run: ls -la out
+
+      - uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v2.${{ github.run_number }}
+          name: Anshlif — версия 2.${{ github.run_number }}
+          body: |
+            **Windows 10 / 11 (64-bit):** **Anshlif-papka.zip** — портативная версия: распакуйте и откройте `Anshlif.exe`; программа, библиотеки и база (папка `data`) лежат вместе, интернет не нужен, всё переносится вместе с папкой. Или **Anshlif-Setup.exe** — установщик (база в %APPDATA%\Anshlif).
+            **macOS — Apple Silicon (M1, M2, M3, M4):** **Anshlif-mac-Apple-Silicon.dmg**
+            **macOS — Intel:** **Anshlif-mac-Intel.dmg**
+            Mac, первый запуск: правая кнопка на Anshlif -> Открыть (программа не подписана Apple); при «повреждён» — `xattr -cr /Applications/Anshlif.app`.
+            Данные: Windows — %APPDATA%\Anshlif; macOS — ~/Library/Application Support/Anshlif. Отчёты: Документы/Anshlif.
+            Разработчик: Rustamov_Oybek (при участии Claude, Anthropic).
+          files: out/*
+          make_latest: true

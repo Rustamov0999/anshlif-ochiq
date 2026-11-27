@@ -1,0 +1,17 @@
+build/
+dist/
+dist_dir/
+build_dir/
+Output/
+*.spec
+__pycache__/
+.pytest_cache/
+anshlif/_version.py
+version.txt
+smoke*.txt
+smokedata/
+data/
+# снимки минералога (данные, не публикуются)
+tests/accuracy/*.png
+tests/accuracy/*.jpg
+tests/accuracy/*.bin
