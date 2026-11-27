@@ -3728,9 +3728,12 @@ function analyse(canvas, mergeD) {
       if (labK.length) { // сопоставление с химическим анализом (раздел «Минералого-химический баланс»)
         body += wP('Таблица 3а. Сопоставление расчётного состава с химическим анализом (база: ' + (CHEM.basis === 'all' ? 'вся проба' : 'рудная часть = 100 %') + ')', { b: 1, keep: 1 });
         var cmp = [{ hdr: 1, cells: [{ t: 'Компонент', b: 1, fill: HF }, { t: 'Химанализ', b: 1, fill: HF }, { t: 'Расчёт по минералам', b: 1, fill: HF }, { t: 'Абс. отклонение', b: 1, fill: HF }, { t: 'Отн. отклонение, %', b: 1, fill: HF }] }];
-        var cc = chCalc(chMinerals(s));
-        labK.forEach(function (e) { var f = s.lab[e], c = cc[e] || 0, d = c - f; cmp.push([e + (GT[e] ? ', г/т' : ', %'), chFmt(f, e), chFmt(c, e), (d >= 0 ? '+' : '') + chFmt(d, e), f > 0 ? (d / f * 100).toFixed(0) : '—']); });
-        body += wTbl(cmp, [1900, 1700, 2100, 1900, 1700]);
+        var cms = chMinerals(s), cc = chCalc(cms), crg = chRange(cms), cR = chHasRange(cms);
+        if (cR) cmp[0].cells.splice(3, 0, { t: 'Пределы расчёта', b: 1, fill: HF });
+        labK.forEach(function (e) { var f = s.lab[e], c = cc[e] || 0, d = c - f, row = [e + (GT[e] ? ', г/т' : ', %'), chFmt(f, e), chFmt(c, e), (d >= 0 ? '+' : '') + chFmt(d, e), f > 0 ? (d / f * 100).toFixed(0) : '—']; if (cR) row.splice(3, 0, chFmtR(crg, e)); cmp.push(row); });
+        body += wTbl(cmp, cR ? [1500, 1400, 1700, 1900, 1500, 1400] : [1900, 1700, 2100, 1900, 1700]);
+        if (cR) body += wP('Пределы расчёта — интервал при природных вариациях состава минералов переменного состава (блёклая руда, сфалерит, пентландит, электрум и др.).', { sz: 18, i: 1 });
+        if (CHEM.basis === 'all' && chGangOx()) body += wP('Нерудная часть: ' + (GANG[CHEM.gang] || {}).n + '; доля смолы/пор в поле ' + (CHEM.resin || 0) + ' %.', { sz: 18, i: 1 });
         if (s.chem && s.chem.inv && s.chem.inv.length) body += wP('Обратный расчёт по химическому анализу (оценка, NNLS): ' + s.chem.inv.filter(function (r) { return r[1] > 0.005; }).sort(function (p, q) { return q[1] - p[1]; }).map(function (r) { return r[0] + ' ' + chFmt(r[1]) + ' %'; }).join('; ') + '.', { sz: 20, i: 1 });
       }
       body += wP(s.noScale ? 'Таблица 4. Данные по зёрнам минералов. Размеры: ширина×длина, px (min – max); масштаб не задан, классы крупности не рассчитаны.' : 'Таблица 4. Данные по зёрнам минералов. Размеры: ширина×длина, мкм (min – max); распределение по классам длины, % по площади.', { b: 1, keep: 1 });
@@ -4736,7 +4739,49 @@ function analyse(canvas, mergeD) {
   var OX = { Fe: ['Fe₂O₃', 1.4297], Cu: ['CuO', 1.2518], Zn: ['ZnO', 1.2448], Pb: ['PbO', 1.0772], Mo: ['MoO₃', 1.5003], As: ['As₂O₃', 1.3203], Sb: ['Sb₂O₃', 1.1971],
     Ni: ['NiO', 1.2726], Co: ['CoO', 1.2715], Sn: ['SnO₂', 1.2696], W: ['WO₃', 1.2610], Cr: ['Cr₂O₃', 1.4616], Ti: ['TiO₂', 1.6681], Bi: ['Bi₂O₃', 1.1148], Hg: ['HgO', 1.0798], S: ['SO₃', 2.4972], Mn: ['MnO', 1.2912], Ca: ['CaO', 1.3992] };
   var GT = { Au: 1, Ag: 1 }; // благородные — в г/т
-  var CHEM = { basis: 'ore', resin: 0, gangRho: 2.7, ox: false, lab: {}, cand: {} };
+  var CHEM = { basis: 'ore', resin: 0, gangRho: 2.7, ox: false, lab: {}, cand: {}, gang: 'none', gangOx: null };
+  // оксиды породы → элемент: множитель «элемент → оксид» (тот же, что в OX) для Si, Al, Ca, Mg, Na, K, P, C
+  var OX2 = { Si: ['SiO₂', 2.1393], Al: ['Al₂O₃', 1.8895], Ca: ['CaO', 1.3992], Mg: ['MgO', 1.6582], Na: ['Na₂O', 1.3480], K: ['K₂O', 1.2046], P: ['P₂O₅', 2.2914], C: ['CO₂', 3.6641] };
+  Object.keys(OX2).forEach(function (e) { if (!OX[e]) OX[e] = OX2[e]; });
+  // Состав нерудной части (мас. % оксидов; Fe — как Fe₂O₃ общее). Ориентировочные средние — уточняйте по силикатному анализу пробы.
+  var GANG = {
+    none: { n: 'без состава (как раньше)', ox: null },
+    grd: { n: 'Гранодиорит, кварцевый монцонит (средний состав, Le Maitre 1976)', ox: { Si: 66.1, Ti: 0.54, Al: 15.7, Fe: 4.4, Mn: 0.08, Mg: 1.74, Ca: 3.83, Na: 3.75, K: 2.73, P: 0.18 } },
+    qser: { n: 'Кварц-серицитовый метасоматит (ориентировочно)', ox: { Si: 72, Ti: 0.4, Al: 15, Fe: 2, Mg: 0.5, Ca: 0.3, Na: 0.3, K: 4 } },
+    qz: { n: 'Кварцевая жила', ox: { Si: 98, Al: 0.8, Fe: 0.5, Ca: 0.2 } },
+    lime: { n: 'Известняк', ox: { Ca: 53, Mg: 1, Si: 2, Al: 0.5, Fe: 0.3, C: 42 } },
+    skarn: { n: 'Гранат-пироксеновый скарн (ориентировочно)', ox: { Si: 40, Al: 9, Fe: 15, Ca: 28, Mg: 4, Mn: 0.5, Ti: 0.3 } },
+    custom: { n: 'свой состав…', ox: null }
+  };
+  function chGangOx() { return CHEM.gang === 'custom' ? CHEM.gangOx : (GANG[CHEM.gang] || {}).ox; }
+  function chGangEl() { var o = chGangOx(), el2 = {}; if (!o) return {}; Object.keys(o).forEach(function (e) { var f = OX[e] ? OX[e][1] : 1; if (o[e] > 0) el2[e] = o[e] / 100 / f; }); return el2; }
+  // Пределы состава минералов переменного состава (мас. доли) — типичные природные, по литературе и микрозондовым данным.
+  // Расчёт по средней формуле даёт одно число; пределы показывают, в каком интервале оно может быть при реальном составе минералов.
+  var R_RANGE = {
+    'Блёклая руда': { Cu: [0.30, 0.50], Ag: [0, 0.20], Sb: [0, 0.30], As: [0, 0.20], Fe: [0, 0.07], Zn: [0, 0.08], S: [0.24, 0.28] },
+    'Сфалерит': { Zn: [0.42, 0.67], Fe: [0, 0.25], Cd: [0, 0.03], S: [0.32, 0.34] },
+    'Пентландит': { Ni: [0.25, 0.40], Fe: [0.26, 0.40], Co: [0, 0.05], S: [0.32, 0.34] },
+    'Электрум': { Au: [0.20, 0.80], Ag: [0.20, 0.80] },
+    'Золото': { Au: [0.80, 1.00], Ag: [0, 0.20], Cu: [0, 0.02] },
+    'Пирротин': { Fe: [0.585, 0.635], S: [0.365, 0.40] },
+    'Борнит': { Cu: [0.58, 0.66], Fe: [0.09, 0.14], S: [0.25, 0.28] },
+    'Халькозин': { Cu: [0.77, 0.80], S: [0.20, 0.22] },
+    'Дигенит': { Cu: [0.76, 0.79], S: [0.21, 0.23] },
+    'Вольфрамит': { W: [0.60, 0.61], Fe: [0, 0.184], Mn: [0, 0.181] },
+    'Хромит': { Cr: [0.25, 0.47], Fe: [0.10, 0.25] },
+    'Скуттерудит': { Co: [0.10, 0.21], Ni: [0, 0.12], Fe: [0, 0.08], As: [0.73, 0.80] },
+    'Кобальтин': { Co: [0.25, 0.355], Fe: [0, 0.08], Ni: [0, 0.06], As: [0.44, 0.46], S: [0.19, 0.20] },
+    'Арсенопирит': { Fe: [0.32, 0.35], As: [0.42, 0.48], S: [0.18, 0.22], Co: [0, 0.03] },
+    'Магнетит': { Fe: [0.65, 0.724], Ti: [0, 0.06] },
+    'Ильменит': { Fe: [0.30, 0.37], Ti: [0.30, 0.33], Mn: [0, 0.05] },
+    'Гётит': { Fe: [0.55, 0.63] },
+    'Пирит': { Fe: [0.44, 0.466], S: [0.51, 0.535], As: [0, 0.03], Co: [0, 0.02], Ni: [0, 0.01] },
+    'Галенит': { Pb: [0.85, 0.866], Ag: [0, 0.01], Bi: [0, 0.01], S: [0.13, 0.135] },
+    'Энаргит': { Cu: [0.47, 0.49], As: [0.16, 0.19], Sb: [0, 0.04], S: [0.32, 0.33] },
+    'Халькопирит': { Cu: [0.33, 0.35], Fe: [0.29, 0.31], S: [0.34, 0.355] },
+    'Кубанит': { Cu: [0.22, 0.24], Fe: [0.40, 0.42], S: [0.35, 0.36] },
+    'Герсдорфит': { Ni: [0.25, 0.355], Co: [0, 0.08], Fe: [0, 0.06], As: [0.44, 0.46], S: [0.19, 0.20] }
+  };
   function chFmt(v, e) { if (v == null || !isFinite(v)) return '—'; if (GT[e]) return (v * 1e4).toFixed(v * 1e4 >= 10 ? 1 : 2).replace('.', ',') + ' г/т'; return (Math.abs(v) >= 10 ? v.toFixed(1) : Math.abs(v) >= 0.1 ? v.toFixed(2) : v.toFixed(3)).replace('.', ','); }
   function chSample() { // проба: из списка отчёта или текущий снимок
     var sel = $('ch-src'), i = sel ? +sel.value : -1;
@@ -4756,10 +4801,21 @@ function analyse(canvas, mergeD) {
       out.forEach(function (m, i) { m.vol = vOre * s.minerals[i].A / Math.max(1e-9, aTot); });
       var mass = vG * CHEM.gangRho; out.forEach(function (m) { mass += m.vol * m.rho; });
       out.forEach(function (m) { m.w = m.vol * m.rho * 100 / mass; });
-      out.push({ name: 'Нерудные (порода)', key: 'gangue', w: vG * CHEM.gangRho * 100 / mass, rho: CHEM.gangRho, el: {} });
+      out.push({ name: 'Нерудные (порода)', key: 'gangue', w: vG * CHEM.gangRho * 100 / mass, rho: CHEM.gangRho, el: chGangEl() });
     }
     return out;
   }
+  // пределы расчётного состава: для каждого элемента — минимум и максимум при составах минералов в пределах R_RANGE
+  function chRange(ms) {
+    var lo = {}, hi = {};
+    ms.forEach(function (m) {
+      var R = R_RANGE[m.name] || {}, ks = {}; Object.keys(m.el).forEach(function (e) { ks[e] = 1; }); Object.keys(R).forEach(function (e) { ks[e] = 1; });
+      Object.keys(ks).forEach(function (e) { var r = R[e] || [m.el[e] || 0, m.el[e] || 0]; lo[e] = (lo[e] || 0) + m.w * r[0]; hi[e] = (hi[e] || 0) + m.w * r[1]; });
+    });
+    return { lo: lo, hi: hi };
+  }
+  function chHasRange(ms) { return ms.some(function (m) { return !!R_RANGE[m.name]; }); }
+  function chFmtR(rg, e, ox) { var f = ox && OX[e] ? OX[e][1] : 1, a = (rg.lo[e] || 0) * f, b = (rg.hi[e] || 0) * f; return Math.abs(b - a) < 1e-9 * Math.max(1, b) ? chFmt(a, e) : chFmt(a, e).replace(/ г\/т$/, '') + ' – ' + chFmt(b, e); }
   function chCalc(ms) { var c = {}; ms.forEach(function (m) { Object.keys(m.el).forEach(function (e) { c[e] = (c[e] || 0) + m.w * m.el[e]; }); }); return c; }
   // NNLS (Лоусон–Хансон) для малых задач: min ||A x − b||, x ≥ 0
   function chNnls(A, b) {
@@ -4790,25 +4846,27 @@ function analyse(canvas, mergeD) {
     var src = $('ch-src'); if (src) { var cur = src.value; src.innerHTML = ''; var o0 = el('option', null, 'Текущий снимок'); o0.value = '-1'; src.append(o0); REP.samples.forEach(function (s, i) { var o = el('option', null, 'Проба № ' + (i + 1) + ' — ' + s.title); o.value = String(i); src.append(o); }); if (cur && +cur < REP.samples.length) src.value = cur; }
     var s = chSample(); box.innerHTML = '';
     if (!s) { box.append(el('p', 'note', 'Загрузите снимок руды (подсчёт зёрен) или добавьте пробы в отчёт — здесь появится химический состав пробы.')); return; }
-    var ms = chMinerals(s), calc = chCalc(ms), els = Object.keys(calc).sort(function (a, b) { return calc[b] - calc[a]; });
+    var ms = chMinerals(s), calc = chCalc(ms), rg = chRange(ms), hasR = chHasRange(ms);
+    var els = Object.keys(Object.assign({}, calc, rg.hi)).filter(function (e) { return (calc[e] || 0) > 0 || (rg.hi[e] || 0) > 1e-6; }).sort(function (a, b) { return (calc[b] || rg.hi[b]) - (calc[a] || rg.hi[a]); });
     var lab = CHEM.lab[s.title] = CHEM.lab[s.title] || {};
     // таблица: минералы
     var t1 = el('table', 'ctab'), h1 = el('tr'); ['Минерал', 'Плотность', 'Содержание, мас. %'].concat(els.map(function (e) { return CHEM.ox && OX[e] ? OX[e][0] : e; })).forEach(function (h) { h1.append(el('th', null, h)); }); t1.append(h1);
     ms.forEach(function (m) { var tr = el('tr'); tr.append(el('td', null, m.name), el('td', null, String(m.rho).replace('.', ',')), el('td', null, chFmt(m.w))); els.forEach(function (e) { var v = m.el[e] ? m.w * m.el[e] : null; tr.append(el('td', null, v == null ? '—' : chFmt(CHEM.ox && OX[e] ? v * OX[e][1] : v, e))); }); t1.append(tr); });
-    var tt = el('tr'); tt.append(el('td', null, 'Итого'), el('td', null, ''), el('td', null, chFmt(ms.reduce(function (a, m) { return a + m.w; }, 0)))); els.forEach(function (e) { tt.append(el('td', null, chFmt(CHEM.ox && OX[e] ? calc[e] * OX[e][1] : calc[e], e))); }); tt.style.fontWeight = '700'; t1.append(tt);
+    var tt = el('tr'); tt.append(el('td', null, 'Итого'), el('td', null, ''), el('td', null, chFmt(ms.reduce(function (a, m) { return a + m.w; }, 0)))); els.forEach(function (e) { tt.append(el('td', null, chFmt(CHEM.ox && OX[e] ? (calc[e] || 0) * OX[e][1] : (calc[e] || 0), e))); }); tt.style.fontWeight = '700'; t1.append(tt);
+    if (hasR) { var tq = el('tr'); tq.append(el('td', null, 'Пределы (переменный состав минералов)'), el('td', null, ''), el('td', null, '')); els.forEach(function (e) { tq.append(el('td', null, chFmtR(rg, e, CHEM.ox))); }); tq.style.fontStyle = 'italic'; t1.append(tq); }
     box.append(el('h3', null, '1. Расчётный химический состав пробы (по минералам)'), t1,
       el('p', 'note', (CHEM.basis === 'all' ? 'База: вся проба. Рудные минералы — по доле площади поля' + (CHEM.resin ? ' (без ' + CHEM.resin + ' % смолы/пустот)' : '') + ', остальное — нерудная часть плотностью ' + CHEM.gangRho + ' г/см³ (элементов не содержит). ' : 'База: рудная часть = 100 % (как концентрат). ') +
-        'Объёмные доли = доли площади (принцип Делесса); массовые = объём × плотность. Состав минералов — по идеальной (средней) формуле из библиотеки.' + (CHEM.ox ? ' Пересчёт на оксиды: ' + els.filter(function (e) { return OX[e]; }).map(function (e) { return e + '→' + OX[e][0] + ' ×' + OX[e][1]; }).join(', ') + '.' : '')));
+        'Объёмные доли = доли площади (принцип Делесса); массовые = объём × плотность. Состав минералов — по идеальной (средней) формуле из библиотеки' + (hasR ? '; строка «Пределы» — интервал при природных вариациях состава (блёклая руда, сфалерит, пентландит, электрум и др.: типичные пределы по литературе и микрозонду)' : '') + '.' + (CHEM.basis === 'all' && chGangOx() ? ' Нерудная часть: ' + (GANG[CHEM.gang] || {}).n + ' — ' + Object.keys(chGangOx()).map(function (e) { return (OX[e] ? OX[e][0] : e) + ' ' + String(chGangOx()[e]).replace('.', ','); }).join(', ') + ' мас. %.' : '') + (CHEM.ox ? ' Пересчёт на оксиды: ' + els.filter(function (e) { return OX[e]; }).map(function (e) { return e + '→' + OX[e][0] + ' ×' + OX[e][1]; }).join(', ') + '.' : '')));
     // ввод лабораторного анализа и сравнение
-    var t2 = el('table', 'ctab'), h2 = el('tr'); ['Компонент', 'Химанализ (факт)', 'Расчёт по минералам', 'Абс. отклонение', 'Отн. отклонение'].forEach(function (h) { h2.append(el('th', null, h)); }); t2.append(h2);
+    var t2 = el('table', 'ctab'), h2 = el('tr'); ['Компонент', 'Химанализ (факт)', 'Расчёт по минералам'].concat(hasR ? ['Расчёт: пределы'] : []).concat(['Абс. отклонение', 'Отн. отклонение']).forEach(function (h) { h2.append(el('th', null, h)); }); t2.append(h2);
     var labEls = els.concat(['Cu', 'Fe', 'S', 'Mo', 'Zn', 'Pb', 'As', 'Au', 'Ag'].filter(function (e) { return els.indexOf(e) < 0; }));
     labEls.forEach(function (e) {
       var tr = el('tr'), inp = el('input'); inp.type = 'number'; inp.step = 'any'; inp.min = '0'; inp.style.width = '7em'; inp.placeholder = GT[e] ? 'г/т' : 'мас. %';
       if (lab[e] != null) inp.value = GT[e] ? lab[e] * 1e4 : lab[e];
       var c = calc[e] || 0, a = el('td'), r = el('td');
-      function upd() { var v = parseFloat(inp.value); if (isFinite(v)) { lab[e] = GT[e] ? v / 1e4 : v; s.lab = lab; var d = c - lab[e]; a.textContent = (d >= 0 ? '+' : '') + chFmt(d, e); r.textContent = lab[e] > 0 ? ((d / lab[e]) * 100).toFixed(0) + ' %' : '—'; r.style.color = lab[e] > 0 && Math.abs(d / lab[e]) > 0.3 ? 'var(--accent)' : ''; } else { delete lab[e]; a.textContent = r.textContent = ''; } }
+      function upd() { var v = parseFloat(inp.value); if (isFinite(v)) { lab[e] = GT[e] ? v / 1e4 : v; s.lab = lab; var d = c - lab[e]; a.textContent = (d >= 0 ? '+' : '') + chFmt(d, e); r.textContent = lab[e] > 0 ? ((d / lab[e]) * 100).toFixed(0) + ' %' : '—'; var inR = hasR && lab[e] >= (rg.lo[e] || 0) * 0.999 && lab[e] <= (rg.hi[e] || 0) * 1.001 && (rg.hi[e] || 0) > (rg.lo[e] || 0); if (inR) r.textContent += ' (в пределах)'; r.style.color = !inR && lab[e] > 0 && Math.abs(d / lab[e]) > 0.3 ? 'var(--accent)' : ''; } else { delete lab[e]; a.textContent = r.textContent = ''; } }
       inp.addEventListener('input', upd); inp.addEventListener('change', function () { chInverse(s, ms); }); upd();
-      var ti = el('td'); ti.append(inp); tr.append(el('td', null, e + (GT[e] ? ' (г/т)' : ', %')), ti, el('td', null, chFmt(c, e)), a, r); t2.append(tr);
+      var ti = el('td'); ti.append(inp); tr.append(el('td', null, e + (GT[e] ? ' (г/т)' : ', %')), ti, el('td', null, chFmt(c, e))); if (hasR) tr.append(el('td', null, chFmtR(rg, e))); tr.append(a, r); t2.append(tr);
     });
     box.append(el('h3', null, '2. Сопоставление с химическим анализом'), el('p', 'note', 'Введите результаты лаборатории (элементы, мас. %; Au, Ag — г/т). Большое отклонение (> 30 %, выделено) — повод проверить минеральный состав: пропущенный или неверно определённый минерал, неверная база пересчёта.'), t2);
     var inv = el('div'); inv.id = 'ch-inv'; box.append(el('h3', null, '3. Обратный расчёт: минеральный состав по химическому анализу (оценка)'), inv);
@@ -4821,12 +4879,13 @@ function analyse(canvas, mergeD) {
     // кандидаты: минералы пробы + отмеченные пользователем из библиотеки
     var names = {}; ms.forEach(function (m) { if (m.key !== 'gangue') names[m.name] = 1; });
     Object.keys(CHEM.cand).forEach(function (n) { if (CHEM.cand[n]) names[n] = 1; else delete names[n]; });
-    var list = Object.keys(R_FORM).filter(function (n) { return names[n] && Object.keys(R_FORM[n]).some(function (e) { return E.indexOf(e) >= 0; }); });
+    var FORM = Object.assign({}, R_FORM), gEl = CHEM.basis === 'all' ? chGangEl() : {}; if (Object.keys(gEl).length) { FORM['Нерудные (порода)'] = gEl; names['Нерудные (порода)'] = 1; } // порода с заданным составом — тоже неизвестная в подборе
+    var list = Object.keys(FORM).filter(function (n) { return names[n] && Object.keys(FORM[n]).some(function (e) { return E.indexOf(e) >= 0; }); });
     var pick = el('details'); pick.innerHTML = '<summary>Минералы для расчёта (' + list.length + ')</summary>';
     var pb = el('div', 'ch-cand'); Object.keys(R_FORM).sort().forEach(function (n) { var lb = el('label'), cb = el('input'); cb.type = 'checkbox'; cb.checked = !!names[n]; cb.addEventListener('change', function () { CHEM.cand[n] = cb.checked; chInverse(s, ms); }); lb.append(cb, document.createTextNode(' ' + n)); pb.append(lb); });
     pick.append(pb); box.append(pick);
     if (!list.length) { box.append(el('p', 'note', 'Нет минералов, содержащих введённые элементы.')); return; }
-    var A = E.map(function (e) { var sc = 1 / Math.max(0.05, lab[e]); return list.map(function (n) { return (R_FORM[n][e] || 0) * sc; }); });
+    var A = E.map(function (e) { var sc = 1 / Math.max(0.05, lab[e]); return list.map(function (n) { return (FORM[n][e] || 0) * sc; }); });
     var b = E.map(function (e) { return lab[e] / Math.max(0.05, lab[e]); }); // относительные невязки: малые компоненты не теряются
     // Компонентов обычно меньше, чем минералов, — решение неоднозначно. Поэтому слабо притягиваем его к составу по снимку
     // (масштабированному под химию): из равноценных вариантов выбирается ближайший к тому, что видно в аншлифе.
@@ -4836,16 +4895,76 @@ function analyse(canvas, mergeD) {
     var pr = x0.map(function (v) { return v * kk; }), mean = pr.reduce(function (s2, v) { return s2 + v; }, 0) / Math.max(1, pr.filter(function (v) { return v > 0; }).length), lam = 0.3;
     var A2 = A.concat(list.map(function (_, j) { var sj = Math.max(0.2 * mean, pr[j], 0.01); return list.map(function (__, q) { return q === j ? Math.sqrt(lam) / sj : 0; }); }));
     var b2 = b.concat(list.map(function (_, j) { var sj = Math.max(0.2 * mean, pr[j], 0.01); return Math.sqrt(lam) * pr[j] / sj; }));
-    var x = chNnls(A2, b2), sum = x.reduce(function (a, v) { return a + v; }, 0);
+    var x = chNnls(A2, b2), sum = x.reduce(function (a, v, j) { return a + (list[j] === 'Нерудные (порода)' ? 0 : v); }, 0), gIdx = list.indexOf('Нерудные (порода)');
     var t = el('table', 'ctab'), h = el('tr'); ['Минерал', 'Оценка, мас. %', 'По снимку, мас. %'].forEach(function (q) { h.append(el('th', null, q)); }); t.append(h);
     list.map(function (n, i) { return [n, x[i]]; }).sort(function (p, q) { return q[1] - p[1]; }).forEach(function (r) {
       var m = ms.filter(function (q) { return q.name === r[0]; })[0], tr = el('tr'); tr.append(el('td', null, r[0]), el('td', null, chFmt(r[1])), el('td', null, m ? chFmt(m.w) : '—')); t.append(tr);
     });
-    var tr2 = el('tr'); tr2.style.fontWeight = '700'; tr2.append(el('td', null, 'Сумма рудных / остаток (нерудные и неучтённые)'), el('td', null, chFmt(sum) + ' / ' + chFmt(Math.max(0, 100 - sum))), el('td', null, '')); t.append(tr2);
+    var tr2 = el('tr'); tr2.style.fontWeight = '700'; tr2.append(el('td', null, gIdx >= 0 ? 'Сумма рудных / порода / неучтённое' : 'Сумма рудных / остаток (нерудные и неучтённые)'), el('td', null, gIdx >= 0 ? chFmt(sum) + ' / ' + chFmt(x[gIdx]) + ' / ' + chFmt(Math.max(0, 100 - sum - x[gIdx])) : chFmt(sum) + ' / ' + chFmt(Math.max(0, 100 - sum))), el('td', null, '')); t.append(tr2);
     var t3 = el('table', 'ctab'), h3 = el('tr'); ['Компонент', 'Химанализ', 'По оценке', 'Невязка'].forEach(function (q) { h3.append(el('th', null, q)); }); t3.append(h3);
-    var rss = 0; E.forEach(function (e) { var c = 0; list.forEach(function (n, i) { c += x[i] * (R_FORM[n][e] || 0); }); var d = c - lab[e]; rss += d * d; var tr = el('tr'); tr.append(el('td', null, e), el('td', null, chFmt(lab[e], e)), el('td', null, chFmt(c, e)), el('td', null, (d >= 0 ? '+' : '') + chFmt(d, e))); t3.append(tr); });
+    var rss = 0; E.forEach(function (e) { var c = 0; list.forEach(function (n, i) { c += x[i] * (FORM[n][e] || 0); }); var d = c - lab[e]; rss += d * d; var tr = el('tr'); tr.append(el('td', null, e), el('td', null, chFmt(lab[e], e)), el('td', null, chFmt(c, e)), el('td', null, (d >= 0 ? '+' : '') + chFmt(d, e))); t3.append(tr); });
     box.append(t, t3, el('p', 'note', 'Это расчётная оценка, а не установленный минеральный состав: подбор неотрицательных содержаний (метод NNLS, Лоусон–Хансон) по химическим формулам минералов библиотеки, невязки взвешены относительно содержаний; из равноценных решений выбирается ближайшее к составу по снимку (масштаб ×' + kk.toFixed(2).replace('.', ',') + '). Остаточная невязка: ' + Math.sqrt(rss / E.length).toFixed(3).replace('.', ',') + ' мас. % (СКО). Если минералов больше, чем компонентов, решение неоднозначно — исключите маловероятные минералы.' + (sum > 100.5 ? ' Сумма > 100 % — проверьте ввод (единицы, база).' : '')));
     s.chem = { lab: lab, inv: list.map(function (n, i) { return [n, x[i]]; }) };
+  }
+  function chGangEd() { // редактор своего состава породы (оксиды, мас. %)
+    var box = $('ch-gang-ed'); if (!box) return; box.innerHTML = ''; box.hidden = !(CHEM.basis === 'all' && CHEM.gang === 'custom'); if (box.hidden) return;
+    var o = CHEM.gangOx = CHEM.gangOx || {}, row = el('div', 'row'); row.style.flexWrap = 'wrap'; row.style.gap = '.5em';
+    ['Si', 'Ti', 'Al', 'Fe', 'Mn', 'Mg', 'Ca', 'Na', 'K', 'P', 'C'].forEach(function (e) {
+      var lb = el('label', 'sl', (e === 'Fe' ? 'Fe₂O₃ общ.' : OX[e][0]) + ' '), inp = el('input'); inp.type = 'number'; inp.step = 'any'; inp.min = '0'; inp.max = '100'; inp.style.width = '5em'; inp.value = o[e] != null ? o[e] : '';
+      inp.addEventListener('change', function () { var v = parseFloat(inp.value); if (isFinite(v) && v >= 0) o[e] = v; else delete o[e]; chUi(); });
+      lb.append(inp); row.append(lb);
+    });
+    var sum = Object.keys(o).reduce(function (a, e) { return a + (+o[e] || 0); }, 0);
+    box.append(el('p', 'note', 'Свой состав нерудной части, мас. % оксидов (сумма ' + sum.toFixed(1).replace('.', ',') + ' %; остаток до 100 % — летучие и неучтённые). Лучше всего — силикатный анализ той же пробы.'), row);
+  }
+  // ---- доля смолы и пор в поле по снимку (брикеты из дроблёной пробы) ----
+  // Нерудная часть поля делится по яркости (после сглаживания 5×5) на тёмную (смола, поры) и серую (зёрна породы) методом Оцу.
+  // Если гистограмма не двугорбая — смола и порода по яркости не различаются, и оценка не даётся.
+  function chResinAuto() {
+    var out = $('ch-resin-res'); if (!out) return; out.innerHTML = '';
+    var st = state.ppl && state.ppl.cnt ? state.ppl : state[V.kind], r = st && st.cnt;
+    if (r && !r.pixCanvas) r.pixCanvas = st.canvas;
+    var L = r ? cLum(r) : null;
+    if (!L) { out.append(el('p', 'note', 'Нужен подсчитанный снимок (раздел «Подсчёт зёрен»).')); return; }
+    var w = r.w, h = r.h, n = w * h, I = new Float64Array((w + 1) * (h + 1)), x, y, i;
+    for (y = 0; y < h; y++) { var rs = 0; for (x = 0; x < w; x++) { rs += L[y * w + x]; I[(y + 1) * (w + 1) + x + 1] = I[y * (w + 1) + x + 1] + rs; } }
+    // ореол у рудных зёрен (засветка, рельеф полировки) не учитывается: полоса 3 px вокруг руды
+    var O = new Float64Array((w + 1) * (h + 1));
+    for (y = 0; y < h; y++) { var ro = 0; for (x = 0; x < w; x++) { ro += r.comp[y * w + x] >= 0 ? 1 : 0; O[(y + 1) * (w + 1) + x + 1] = O[y * (w + 1) + x + 1] + ro; } }
+    var R = 2, D = 3, B = new Uint8Array(n), H = new Float64Array(256), tot = 0, ore = 0, halo = 0;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) {
+      i = y * w + x; if (r.comp[i] >= 0) { ore++; continue; }
+      var a0 = Math.max(0, x - D), a1 = Math.min(w, x + D + 1), c0 = Math.max(0, y - D), c1 = Math.min(h, y + D + 1);
+      if (O[c1 * (w + 1) + a1] - O[c0 * (w + 1) + a1] - O[c1 * (w + 1) + a0] + O[c0 * (w + 1) + a0] > 0) { B[i] = 255; halo++; continue; }
+      var x0 = Math.max(0, x - R), x1 = Math.min(w, x + R + 1), y0 = Math.max(0, y - R), y1 = Math.min(h, y + R + 1);
+      var m = (I[y1 * (w + 1) + x1] - I[y0 * (w + 1) + x1] - I[y1 * (w + 1) + x0] + I[y0 * (w + 1) + x0]) / ((x1 - x0) * (y1 - y0));
+      var b = Math.min(254, Math.max(0, Math.round(254 * Math.log(1 + m) / Math.log(256)))); B[i] = b; H[b]++; tot++; // логарифмическая шкала: тёмные тона (смола, порода) растянуты
+    }
+    if (tot < 1000) { out.append(el('p', 'note', 'Слишком мало нерудной площади для оценки.')); return; }
+    var sumA = 0, mu = 0; for (i = 0; i < 256; i++) mu += i * H[i]; mu /= tot;
+    var varT = 0; for (i = 0; i < 256; i++) varT += H[i] * (i - mu) * (i - mu); varT /= tot;
+    var best = -1, bt = 0, w0 = 0, s0 = 0;
+    for (i = 0; i < 255; i++) { w0 += H[i]; s0 += i * H[i]; if (w0 < 1 || w0 >= tot) continue; var m0 = s0 / w0, m1 = (mu * tot - s0) / (tot - w0), vb = (w0 / tot) * (1 - w0 / tot) * (m0 - m1) * (m0 - m1); if (vb > best) { best = vb; bt = i; } }
+    var lo = 0, mL = 0, mH = 0; for (i = 0; i <= bt; i++) { lo += H[i]; mL += i * H[i]; } mL /= Math.max(1, lo); mH = (mu * tot - mL * lo) / Math.max(1, tot - lo);
+    var eta = varT > 0 ? best / varT : 0, fLo = lo / tot;
+    var ok = eta > 0.6 && fLo > 0.03 && fLo < 0.97 && (mH + 1) / (mL + 1) > 1.35;
+    // превью: смола — синим, порода — серым, руда — золотым
+    var pw = Math.min(360, w), ph = Math.round(h * pw / w), cv = document.createElement('canvas'); cv.width = pw; cv.height = ph; cv.style.borderRadius = '8px'; cv.style.maxWidth = '100%';
+    var cx = cv.getContext('2d'), im = cx.createImageData(pw, ph);
+    for (y = 0; y < ph; y++) for (x = 0; x < pw; x++) {
+      var sx = Math.min(w - 1, Math.floor(x * w / pw)), sy = Math.min(h - 1, Math.floor(y * h / ph)), q = sy * w + sx, o = (y * pw + x) * 4;
+      if (r.comp[q] >= 0) { im.data[o] = 230; im.data[o + 1] = 180; im.data[o + 2] = 60; } else if (B[q] === 255) { im.data[o] = 110; im.data[o + 1] = 100; im.data[o + 2] = 80; } else if (B[q] <= bt) { im.data[o] = 40; im.data[o + 1] = 90; im.data[o + 2] = 200; } else { im.data[o] = im.data[o + 1] = im.data[o + 2] = 150; }
+      im.data[o + 3] = 255;
+    }
+    cx.putImageData(im, 0, 0);
+    var nonOre = n - ore, pct = Math.round(100 * (lo / tot) * nonOre / n); // доля тёмных среди измеренных пикселей породы × вся нерудная площадь (с ореолами)
+    if (ok) {
+      CHEM.resin = pct; var inp = $('ch-resin'); if (inp) inp.value = pct;
+      out.append(el('p', 'note', 'Оценка по снимку: смола и поры ≈ ' + pct + ' % поля (порода ' + Math.round(100 * nonOre / n - pct) + ' %, рудные ' + Math.round(100 * ore / n) + ' %). Значение подставлено — проверьте по картинке: синим — смола/поры, серым — зёрна породы, золотым — рудные. Для штуфных аншлифов (без смолы) поставьте 0.'), cv);
+      chUi();
+    } else {
+      out.append(el('p', 'note', 'Смолу и породу на этом снимке не удалось разделить по яркости (гистограмма не двугорбая' + (eta ? ', разделимость ' + eta.toFixed(2).replace('.', ',') : '') + '). Задайте долю смолы вручную. Ниже — вариант разделения, который не прошёл проверку.'), cv);
+    }
   }
   (function chInit() {
     var after = $('learnsec') || $('dbsec'); if (!after || $('chemsec')) return;
@@ -4854,13 +4973,17 @@ function analyse(canvas, mergeD) {
       '<p class="lede">Химический состав пробы по её минеральному составу, сопоставление с химическим анализом лаборатории и обратная оценка минерального состава по химии. Для руд, концентратов, хвостов и технологических продуктов.</p>' +
       '<div class="row ch-ctl"><label class="sl">Проба <select id="ch-src"></select></label>' +
       '<label class="sl">База пересчёта <select id="ch-basis"><option value="ore">Рудная часть = 100 % (концентрат)</option><option value="all">Вся проба (рудные по площади поля + нерудные)</option></select></label>' +
-      '<label class="sl" id="ch-resin-l" hidden>Смола/пустоты в поле, % <input type="number" id="ch-resin" min="0" max="95" step="1" value="0" style="width:5em"></label>' +
+      '<label class="sl" id="ch-resin-l" hidden>Смола/пустоты в поле, % <input type="number" id="ch-resin" min="0" max="95" step="1" value="0" style="width:5em"> <button type="button" id="ch-resin-auto" title="Оценить долю смолы и пор по текущему снимку (для брикетов из дроблёной пробы)">Оценить по снимку</button></label>' +
+      '<label class="sl" id="ch-gang-l" hidden>Состав нерудной части <select id="ch-gang"></select></label>' +
       '<label class="sl" id="ch-rho-l" hidden>Плотность нерудных, г/см³ <input type="number" id="ch-rho" min="1" max="6" step="0.05" value="2.7" style="width:5em"></label>' +
       '<label class="sl" style="justify-content:flex-start;gap:.5em"><input type="checkbox" id="ch-ox"> В пересчёте на оксиды</label>' +
-      '<button type="button" id="ch-upd">Обновить</button></div><div id="ch-body"></div>';
+      '<button type="button" id="ch-upd">Обновить</button></div><div id="ch-gang-ed" hidden></div><div id="ch-resin-res"></div><div id="ch-body"></div>';
     after.parentNode.insertBefore(s, after.nextSibling);
     $('ch-src').addEventListener('change', chUi);
-    $('ch-basis').addEventListener('change', function () { CHEM.basis = this.value; $('ch-resin-l').hidden = $('ch-rho-l').hidden = CHEM.basis !== 'all'; chUi(); });
+    $('ch-basis').addEventListener('change', function () { CHEM.basis = this.value; $('ch-resin-l').hidden = $('ch-rho-l').hidden = $('ch-gang-l').hidden = CHEM.basis !== 'all'; chGangEd(); chUi(); });
+    var gs = $('ch-gang'); Object.keys(GANG).forEach(function (k) { var o = el('option', null, GANG[k].n); o.value = k; gs.append(o); });
+    gs.addEventListener('change', function () { CHEM.gang = gs.value; if (CHEM.gang === 'custom' && !CHEM.gangOx) CHEM.gangOx = Object.assign({}, GANG.grd.ox); chGangEd(); chUi(); });
+    $('ch-resin-auto').addEventListener('click', chResinAuto);
     $('ch-resin').addEventListener('change', function () { CHEM.resin = +this.value || 0; chUi(); });
     $('ch-rho').addEventListener('change', function () { CHEM.gangRho = +this.value || 2.7; chUi(); });
     $('ch-ox').addEventListener('change', function () { CHEM.ox = this.checked; chUi(); });
