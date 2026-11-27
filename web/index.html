@@ -480,7 +480,8 @@ header.head > h1, header.head > .lede, header.head > .eyebrow { max-width: calc(
 html.no-fx body::before, html.no-fx .xshow { display: none; }
 .bb-fx { width: 30px; height: 30px; padding: 0; border-radius: 50%; border: 1px solid rgba(255,255,255,.6); background: rgba(255,255,255,.14); color: #fff; font: 600 15px var(--f-display); display: inline-flex; align-items: center; justify-content: center; }
 .bb-fx:hover { background: #fff; color: #C45A1C; }
-html.no-fx .bb-fx { opacity: .55; }
+.bb-fx.off { width: auto; padding: 0 10px; border-radius: 15px; font-size: 12px; background: rgba(0,0,0,.25); }
+html.no-fx .bb-fx { opacity: .9; }
 .lib-how { margin: 4px 0 14px; padding: 12px 16px; border: 1px solid color-mix(in srgb, var(--accent) 35%, var(--line)); border-radius: 12px; background: color-mix(in srgb, var(--accent-soft) 45%, var(--surface)); font-size: 14px; line-height: 1.55; }
 .lib-how summary { cursor: pointer; color: var(--accent); }
 .lib-how p, .lib-how ul { margin: 8px 0; }
@@ -2857,6 +2858,7 @@ function analyse(canvas, mergeD) {
         k = +k; var a = Math.floor(k / 1048576), c = k % 1048576, A = F[a], C = F[c];
         if (A.del || C.del || A.dark || C.dark || A.nomerge || C.nomerge) return;
         if (A.user && C.user && A.user !== C.user) return;
+        if (A.phaseOf && C.phaseOf && A.phaseOf[0] === C.phaseOf[0] && A.phaseOf[1] === C.phaseOf[1]) return; // две фазы одного срастания не склеиваются обратно
         // два крупных обломка, уверенно определённых как разные минералы (борнит с ламелями халькопирита, галенит рядом с халькопиритом), не склеиваются
         if (A.area >= 60 && C.area >= 60 && A.f && C.f) { var ta = cTop(A), tc = cTop(C); if (ta && tc && ta.k !== tc.k && ta.p > 0.7 && tc.p > 0.7) return; }
         var same;
@@ -2976,6 +2978,7 @@ function analyse(canvas, mergeD) {
   // ---- Полный пересчёт: склейка → размеры → определение минералов ----
   function cBuild(r) {
     if (!r.frags) { r.frags = r.grains; r.fcomp = r.comp; r.comp = null; }
+    if (!r._phase && cPixSrc(r)) { r._phase = 1; try { r.phaseN = cPhaseSplit(r); } catch (eP) { console.warn('срастания', eP); } } // один раз на подсчёт: делится только по пикселям снимка
     r.dL = parseFloat(($('c-dl') || {}).value) || 0;
     r.dep = ($('c-dep') || {}).value || 'porph';
     r.merge = !$('c-merge') || $('c-merge').checked;
@@ -2985,10 +2988,11 @@ function analyse(canvas, mergeD) {
     var R = cReference(r, F); r.ref = R ? R.ref : null; r.refHow = R ? R.how : 'эталон не найден (нет халькопирита и пирита) — грубое определение по цвету Lab';
     cXpl(r);
     F.forEach(function (g) { g.f = cFeat(g, r); g.dark = g.f ? Math.exp(g.f.b) < 0.07 : cClassify(g.L, g.a, g.b) === 'не руда'; });
+    cPhaseLocal(r, F);
     cMerge(r);
     cMetrics(r);
     r.flat = null; r.flatNote = '';
-    r.grains.forEach(function (g) { g.raw = cRaw(g, r); g.f = cFeat(g, r); g.an = null; var s0 = g.f ? cScore(g, r) : null; g.pre = g.user || (s0 && s0[0].p > 0.8 ? s0[0].k : null); });
+    r.grains.forEach(function (g) { g.raw = cRaw(g, r); g.f = cFeat(g, r); if (g.members.length === 1 && F[g.members[0]].f && F[g.members[0]].f.local) g.f = F[g.members[0]].f; g.an = null; var s0 = g.f ? cScore(g, r) : null; g.pre = g.user || (s0 && s0[0].p > 0.8 ? s0[0].k : null); });
     cFlat(r);
     try { cTexture(r); } catch (eT) { /* текстура — дополнительный признак */ }
     r.grains.forEach(function (g) {
@@ -5099,6 +5103,103 @@ function analyse(canvas, mergeD) {
   }
   setTimeout(function () { try { cQuickUi(); } catch (e) { /* панель подсчёта ещё не создана */ } }, 0);
   // ===== MEMORY-END =====
+  // ===== PHASE-BEGIN: разделение срастаний внутри обломка (борнит с ламелями халькопирита, кайма ковеллина, пирит с халькопиритом) =====
+  // Обломок, в котором пиксели образуют две разные по цвету/яркости сплошные области, делится на два обломка.
+  // Признаки пикселя: ln R/G, ln B/G, ln Y (σ 0,12 / 0,12 / 0,32 — как при склейке); 2-средних; деление принимается, если
+  // центры дальше 2,5σ, каждая часть ≥ 8 % и ≥ 25 px, части разделены лучше их внутреннего разброса и пространственно сплошные.
+  var PH_LIN = (function () { var t = new Float32Array(256); for (var i = 0; i < 256; i++) { var c = i / 255; t[i] = c <= 0.04045 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); } return t; })();
+  function cRGBA(r) {
+    if (r._RGBA !== undefined) return r._RGBA;
+    var cv = cPixSrc(r); r._RGBA = null; if (!cv) return null;
+    try { var tmp = document.createElement('canvas'); tmp.width = r.w; tmp.height = r.h; var tx = tmp.getContext('2d', { willReadFrequently: true }); tx.drawImage(cv, 0, 0, r.w, r.h); r._RGBA = tx.getImageData(0, 0, r.w, r.h).data; } catch (e) { r._RGBA = null; }
+    return r._RGBA;
+  }
+  function cPhaseSplit(r) {
+    var D = cRGBA(r); if (!D || !r.fcomp) return 0;
+    var F = r.frags, w = r.w, n = w * r.h, i, lists = {}, cand = {};
+    F.forEach(function (f, k) { if (f && !f.del && f.area >= 60) cand[k] = 1; });
+    for (i = 0; i < n; i++) { var q = r.fcomp[i]; if (q >= 0 && cand[q]) (lists[q] = lists[q] || []).push(i); }
+    var made = 0, SU = 0.12, SV = 0.12, SY = 0.32, e = 1e-3; r._phDbg = [];
+    function why(q, o) { if (F[q].area >= 100) r._phDbg.push(Object.assign({ q: q, a: F[q].area }, o)); }
+    Object.keys(lists).forEach(function (key) {
+      var q = +key, P = lists[q], m = P.length; if (m < 60) { why(q, { r: 'm', m: m }); return; }
+      var U = new Float32Array(m), Vv = new Float32Array(m), Yl = new Float32Array(m), Yv = new Float32Array(m), j;
+      for (j = 0; j < m; j++) { var o = P[j] * 4, R = PH_LIN[D[o]], G = PH_LIN[D[o + 1]], B = PH_LIN[D[o + 2]], Y = 0.2126 * R + 0.7152 * G + 0.0722 * B; Yv[j] = Y; U[j] = Math.log((R + e) / (G + e)) / SU; Vv[j] = Math.log((B + e) / (G + e)) / SV; Yl[j] = Math.log(Y + e) / SY; }
+      // тёмный край зерна (рельеф, ореол) в кластеризации не участвует
+      var ys = Array.prototype.slice.call(Yv).sort(function (a, b) { return a - b; }), yCut = ys[Math.floor(m * 0.3)], use = [];
+      for (j = 0; j < m; j++) if (Yv[j] >= yCut) use.push(j);
+      // выбросы (стрелки и подписи разметки — чистые зелёный, красный): дальше 8σ от медианы по любому признаку — не участвуют
+      function med(A) { var v = use.map(function (k) { return A[k]; }).sort(function (a, b) { return a - b; }); return v[v.length >> 1]; }
+      var mu = med(U), mv = med(Vv), my = med(Yl);
+      use = use.filter(function (k) { return Math.abs(U[k] - mu) < 8 && Math.abs(Vv[k] - mv) < 8 && Math.abs(Yl[k] - my) < 8; });
+      if (use.length < 40) { why(q, { r: 'use', use: use.length, m: m }); return; }
+      // 2-средних: начальное деление по главной оси разброса (из трёх признаков берётся самый «растянутый»)
+      function spread(A) { var s = 0, s2 = 0; use.forEach(function (k) { s += A[k]; s2 += A[k] * A[k]; }); var mm = s / use.length; return Math.sqrt(Math.max(0, s2 / use.length - mm * mm)); }
+      var sp = [spread(U), spread(Vv), spread(Yl)], ax = sp.indexOf(Math.max.apply(null, sp)), A0 = [U, Vv, Yl][ax];
+      var vals = use.map(function (k) { return A0[k]; }).sort(function (a, b) { return a - b; }), thr = vals[vals.length >> 1];
+      var c0 = [0, 0, 0], c1 = [0, 0, 0], lab = new Uint8Array(m), it, n0, n1;
+      use.forEach(function (k) { lab[k] = A0[k] > thr ? 1 : 0; });
+      for (it = 0; it < 10; it++) {
+        c0 = [0, 0, 0]; c1 = [0, 0, 0]; n0 = 0; n1 = 0;
+        use.forEach(function (k) { if (lab[k]) { c1[0] += U[k]; c1[1] += Vv[k]; c1[2] += Yl[k]; n1++; } else { c0[0] += U[k]; c0[1] += Vv[k]; c0[2] += Yl[k]; n0++; } });
+        if (!n0 || !n1) { why(q, { r: 'empty' }); return; }
+        c0 = c0.map(function (v) { return v / n0; }); c1 = c1.map(function (v) { return v / n1; });
+        var ch = 0; use.forEach(function (k) { var d0 = (U[k] - c0[0]) * (U[k] - c0[0]) + (Vv[k] - c0[1]) * (Vv[k] - c0[1]) + (Yl[k] - c0[2]) * (Yl[k] - c0[2]), d1 = (U[k] - c1[0]) * (U[k] - c1[0]) + (Vv[k] - c1[1]) * (Vv[k] - c1[1]) + (Yl[k] - c1[2]) * (Yl[k] - c1[2]), l = d1 < d0 ? 1 : 0; if (l !== lab[k]) { lab[k] = l; ch++; } });
+        if (!ch) break;
+      }
+      var dist = Math.sqrt((c0[0] - c1[0]) * (c0[0] - c1[0]) + (c0[1] - c1[1]) * (c0[1] - c1[1]) + (c0[2] - c1[2]) * (c0[2] - c1[2]));
+      if (dist < 2.5) { why(q, { r: 'dist', dist: +dist.toFixed(2), n0: n0, n1: n1, c0: c0.map(function (v) { return +v.toFixed(2); }), c1: c1.map(function (v) { return +v.toFixed(2); }) }); return; }
+      // внутренний разброс вдоль линии центров
+      var dx = [(c1[0] - c0[0]) / dist, (c1[1] - c0[1]) / dist, (c1[2] - c0[2]) / dist], s0 = 0, s1 = 0, q0 = 0, q1 = 0;
+      use.forEach(function (k) { var p = U[k] * dx[0] + Vv[k] * dx[1] + Yl[k] * dx[2]; if (lab[k]) { s1 += p; q1 += p * p; } else { s0 += p; q0 += p * p; } });
+      var sd0 = Math.sqrt(Math.max(0, q0 / n0 - (s0 / n0) * (s0 / n0))), sd1 = Math.sqrt(Math.max(0, q1 / n1 - (s1 / n1) * (s1 / n1)));
+      if (dist < (dist >= 5 ? 1.6 : 2.2) * (sd0 + sd1)) { why(q, { r: 'sep', dist: +dist.toFixed(2), sd: +(sd0 + sd1).toFixed(2) }); return; }
+      // все пиксели (и тёмный край) — к ближайшему центру
+      var cnt = [0, 0];
+      for (j = 0; j < m; j++) { var a0 = (U[j] - c0[0]) * (U[j] - c0[0]) + (Vv[j] - c0[1]) * (Vv[j] - c0[1]), a1 = (U[j] - c1[0]) * (U[j] - c1[0]) + (Vv[j] - c1[1]) * (Vv[j] - c1[1]); if (Yv[j] >= yCut) { a0 += (Yl[j] - c0[2]) * (Yl[j] - c0[2]); a1 += (Yl[j] - c1[2]) * (Yl[j] - c1[2]); } lab[j] = a1 < a0 ? 1 : 0; cnt[lab[j]]++; }
+      var vivid = dist >= 5, small = Math.min(cnt[0], cnt[1]); if (vivid ? small < 10 || small < 0.05 * m : small < 25 || small < 0.08 * m) /* очень разные фазы (ковеллин на халькопирите) — и тонкая кайма */ { why(q, { r: 'small', small: small, n0: n0, n1: n1, dist: +dist.toFixed(2), c0: c0.map(function (v) { return +v.toFixed(2); }), c1: c1.map(function (v) { return +v.toFixed(2); }) }); return; }
+      // пространственная сплошность: у пикселя чаще всего соседи той же фазы (иначе это шум/царапины, а не срастание)
+      var pos = {}; for (j = 0; j < m; j++) pos[P[j]] = j;
+      var same = 0, tot = 0; for (j = 0; j < m; j++) { var p0 = P[j], nb = [p0 + 1, p0 - 1, p0 + w, p0 - w]; for (var t = 0; t < 4; t++) { var jj = pos[nb[t]]; if (jj === undefined) continue; tot++; if (lab[jj] === lab[j]) same++; } }
+      if (!tot || same / tot < 0.8) { why(q, { r: 'coh', coh: +(same / tot).toFixed(2), dist: +dist.toFixed(2) }); return; }
+      // меньшая фаза — новый обломок
+      var minor = cnt[1] <= cnt[0] ? 1 : 0, nid = F.length, part = [[], []];
+      for (j = 0; j < m; j++) part[lab[j] === minor ? 1 : 0].push(P[j]);
+      var f0 = F[q], nf = cPhaseFrag(r, D, part[1], f0, nid), of = cPhaseFrag(r, D, part[0], f0, q);
+      if (!nf || !of) return;
+      for (j = 0; j < part[1].length; j++) r.fcomp[part[1][j]] = nid;
+      F[q] = of; F.push(nf); of.phaseOf = nf.phaseOf = [q, nid]; made++;
+    });
+    return made;
+  }
+  // Фаза срастания сравнивается с соседней фазой-халькопиритом того же зерна (как минералог сравнивает с соседним зерном):
+  // одинаковые освещение, фокус и полировка, поэтому отношения «фаза / её халькопирит» точнее, чем «фаза / халькопирит снимка».
+  function cPhaseLocal(r, F) {
+    F.forEach(function (f) {
+      if (!f || !f.phaseOf || !f.f || f.f.local) return;
+      var pid = f.phaseOf[0] === f.id ? f.phaseOf[1] : f.phaseOf[0], pf = F[pid]; if (!pf || !pf.f || pf.f.local) return;
+      var sp = cScore(pf, r), so = cScore(f, r); if (!sp || !so) return;
+      var pc = sp.filter(function (x) { return x.k === 'халькопирит'; })[0], oc = so.filter(function (x) { return x.k === 'халькопирит'; })[0];
+      if (!pc || pc.p < 0.8 || (oc && oc.p >= 0.8 && f.f.b >= pf.f.b - 0.05)) return; // эталон — уверенный халькопирит; сама фаза им не является
+      var nf = Object.assign({}, f.f); nf.b = f.f.b - pf.f.b; nf.rg = f.f.rg - pf.f.rg; nf.bg = f.f.bg - pf.f.bg; nf.local = pid; f.f = nf;
+    });
+  }
+  function cPhaseFrag(r, D, P, f0, id) { // признаки обломка по его пикселям (в тех же единицах, что у ядра подсчёта)
+    var m = P.length; if (!m) return null;
+    var w = r.w, sx = 0, sy = 0, x0 = 1e9, y0 = 1e9, x1 = -1, y1 = -1, Ys = new Float32Array(m), sY = 0, sY2 = 0, sat = 0, j;
+    for (j = 0; j < m; j++) {
+      var p = P[j], x = p % w, y = (p - x) / w, o = p * 4, R = PH_LIN[D[o]], G = PH_LIN[D[o + 1]], B = PH_LIN[D[o + 2]], Y = 0.2126 * R + 0.7152 * G + 0.0722 * B;
+      sx += x; sy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; Ys[j] = Y; sY += Y; sY2 += Y * Y; if (D[o] >= 250 || D[o + 1] >= 250 || D[o + 2] >= 250) sat++;
+    }
+    var srt = Array.prototype.slice.call(Ys).sort(function (a, b) { return a - b; }), cut = srt[Math.floor(m / 2)], lr = 0, lg = 0, lb = 0, cn = 0;
+    for (j = 0; j < m; j++) if (Ys[j] >= cut) { var o2 = P[j] * 4; lr += PH_LIN[D[o2]]; lg += PH_LIN[D[o2 + 1]]; lb += PH_LIN[D[o2 + 2]]; cn++; }
+    var mY = sY / m, Lstar = mY > 0.008856 ? 116 * Math.cbrt(mY) - 16 : 903.3 * mY;
+    var f = Object.assign({}, f0, { id: id, area: m, sx: sx, sy: sy, x0: x0, y0: y0, x1: x1, y1: y1, cx: sx / m, cy: sy / m, lr: lr, lg: lg, lb: lb, cn: cn, sY: sY, sY2: sY2, nY: m, sat: sat,
+      L: Lstar, Lt: Lstar, cut: Lstar / 2, dpx: (f0.dpx || Math.sqrt(f0.area)) * Math.sqrt(m / Math.max(1, f0.area)), raw: undefined, f: undefined, user: undefined, del: false });
+    return f;
+  }
+  // ===== PHASE-END =====
+
 
 
 (async function boot() {
@@ -5134,7 +5235,7 @@ function analyse(canvas, mergeD) {
       paint();
     });
     paint(); about.parentNode.insertBefore(b, about);
-    var fx = document.createElement('button'); fx.type = 'button'; fx.className = 'bb-fx'; fx.textContent = '✦';
+    var fx = document.createElement('button'); fx.type = 'button'; fx.className = 'bb-fx' + (RM ? ' off' : ''); fx.textContent = RM ? '✦ выкл' : '✦'; // выключенные эффекты видны сразу — чтобы не потерять их случайным щелчком
     function pfx() { fx.title = RM ? 'Эффекты выключены — включить' : 'Эффекты включены — выключить'; fx.setAttribute('aria-label', fx.title); }
     fx.addEventListener('click', function () { try { localStorage.setItem('anshlif_fx', RM ? 'on' : 'off'); } catch (e) { /* без памяти */ } location.reload(); });
     pfx(); b.parentNode.insertBefore(fx, b);
