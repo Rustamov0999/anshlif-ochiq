@@ -2803,7 +2803,7 @@ function analyse(canvas, mergeD) {
     // поэтому исправление «это сфалерит» работает и там, где сфалерит по умолчанию редок.
     var uBy = {}, uMin = 1e9;
     cRefsActive().forEach(function (x) { (uBy[x.m] = uBy[x.m] || []).push(x); }); // только выбранный набор эталонов
-    function uLik(list, sB, bright) { var L = 0; (list || []).forEach(function (x) { var wx = x.img === r.imgKey ? 1 : 0.5; /* метка с другого снимка (иная экспозиция, освещение) — слабее: решают совпадение цвета и текстуры и число таких меток */ var du = lik(null, sB, x.b, x.rg, x.bg, bright) + cTxD2(g.tx, x.tx); /* + текстура: царапины, ямки, пластинчатость */ if (du < uMin) uMin = du; L += wx * Math.exp(-du / 2); }); return L; }
+    function uLik(list, sB, bright) { var L = 0; (list || []).forEach(function (x) { var wx = (x.img === r.imgKey ? 1 : 0.5) * (x.pred && x.pred !== x.m && CM_BY[x.pred] ? 1.5 : 1); /* исправление ошибки программы весит в 1,5 раза больше подтверждения; */ /* метка с другого снимка (иная экспозиция, освещение) — слабее: решают совпадение цвета и текстуры и число таких меток */ var du = lik(null, sB, x.b, x.rg, x.bg, bright) + cTxD2(g.tx, x.tx); /* + текстура: царапины, ямки, пластинчатость */ if (du < uMin) uMin = du; L += wx * Math.exp(-du / 2); }); return L; }
     // «Ваш эталон» минерала: среднее и разброс всех ваших меток этого минерала. Ширина — как у эталона библиотеки плюс разброс меток,
     // поэтому одна-две метки переносятся и на другие снимки (иная экспозиция, освещение), а не только на точно такие же зёрна.
     function uMean(list, m) {
@@ -2827,6 +2827,14 @@ function analyse(canvas, mergeD) {
       out.push({ k: m.k, p: p * Math.exp(-d2 / 2) * (dark ? 0.05 : 1) + (U ? (small || sat ? 0.3 : 1) * (2 * uLik(U, m.sB * 0.7, m.B >= 1.3) + uMean(U, m)) : 0) }); // мелкие (< 10 px) и пересвеченные зёрна: цвет ненадёжен — метка влияет слабее
     });
     out.push({ k: 'не руда', p: (dark ? 1 : 0) + 2 * uLik(uBy['не руда'], 0.3, false) });
+    // «Память ошибок»: где программа ошиблась и минералог исправил (было X → стало Y), у похожих зёрен (цвет и текстура)
+    // минерал X подавляется — та же ошибка не повторяется ни на этом, ни на других снимках.
+    var NEG = cRefsActive().filter(function (x) { return x.pred && x.pred !== x.m && CM_BY[x.pred]; });
+    if (NEG.length) out.forEach(function (o) {
+      var mk = CM_BY[o.k]; if (!mk) return; var fct = 1;
+      NEG.forEach(function (x) { if (x.pred !== o.k) return; var d = lik(null, mk.sB * 0.7, x.b, x.rg, x.bg, mk.B >= 1.3) + cTxD2(g.tx, x.tx), w = (x.img === r.imgKey ? 0.85 : 0.6) * (small || sat ? 0.5 : 1); fct *= 1 - w * Math.exp(-d / 2); });
+      o.p *= fct;
+    });
     out.forEach(function (o) { tot += o.p; });
     if (!(tot > 1e-12)) return [{ k: 'не определено', p: 0 }];
     out.forEach(function (o) { o.p /= tot; });
@@ -4723,7 +4731,7 @@ function analyse(canvas, mergeD) {
       '<p><b>Что не меняется само.</b> Параметры библиотеки минералов (яркость, R/G, B/G) не меняются от меток. Если меток одного минерала накопилось достаточно (от 3), ниже можно записать их медианные значения в библиотеку («Сохранить исправления в библиотеку»).</p>' +
       '<p><b>Наборы эталонов.</b> Для разных руд, пород, объективов или условий съёмки заведите отдельные наборы. Новые метки попадают в выбранный набор, и при определении используется только он. Метки других наборов хранятся и не мешают.</p></details>' +
       '<div class="row learn-sets"><label class="sl">Набор эталонов <select id="learn-set"></select></label> <button type="button" id="learn-new">Новый набор…</button> <button type="button" id="learn-exp">Экспорт (метки и склейки)</button> <button type="button" id="learn-imp">Импорт</button><input type="file" id="learn-file" accept=".json,application/json" hidden></div>' +
-      '<div id="learn-body"><div id="learn-stat"></div><h3>Фото эталонов (память программы)</h3><div id="learn-gal"></div><h3>История исправлений</h3><div id="learn-hist"></div><h3>Сохранить исправления в библиотеку</h3><div id="learn-lib"></div></div>';
+      '<div id="learn-body"><div id="learn-stat"></div><h3>Проверка памяти</h3><p class="note">Каждая метка по очереди скрывается, и программа определяет это зерно по остальным меткам и библиотеке. Так видно, что она уже знает сама, где путается и какие метки противоречат друг другу.</p><div class="seg"><button type="button" id="learn-check-go">Проверить память</button></div><div id="learn-check"></div><h3>Фото эталонов (память программы)</h3><div id="learn-gal"></div><h3>История исправлений</h3><div id="learn-hist"></div><h3>Сохранить исправления в библиотеку</h3><div id="learn-lib"></div></div>';
     after.parentNode.insertBefore(s, after.nextSibling);
     $('learn-set').addEventListener('change', function () { CSET = this.value; try { localStorage.setItem(CSET_KEY, CSET); } catch (e) { /* без памяти */ } HIST.lim = 60; cHistUi(); cRefsUi(); countRefinish(); });
     $('learn-new').addEventListener('click', function () {
@@ -5167,6 +5175,41 @@ function analyse(canvas, mergeD) {
       box.prepend(info);
     });
   }
+  // ---- проверка памяти: каждая метка «закрывается», и программа определяет это зерно по остальным меткам и библиотеке ----
+  // Показывает, насколько память согласована: что программа уже знает сама, где ошибается и какие метки противоречат друг другу.
+  function cMemCheck() {
+    var box = $('learn-check'); if (!box) return; box.innerHTML = '';
+    var act = cRefsActive().filter(function (x) { return isFinite(x.b) && isFinite(x.rg) && isFinite(x.bg); }); if (act.length < 2) { box.append(el('p', 'note', 'Нужно хотя бы две метки.')); return; }
+    var dep = ($('c-dep') || {}).value || 'porph', all = CREFS, ok = 0, bad = [], byM = {};
+    act.forEach(function (x) {
+      CREFS = all.filter(function (y) { return !(y.img === x.img && y.fid === x.fid); });
+      var g = { f: { b: x.b, rg: x.rg, bg: x.bg }, raw: { cv: 0.2, sat: x.b > Math.log(2.6) ? 0.5 : 0 }, /* очень яркие метки — обычно пересвеченный пирит */ area: 400, dpx: 25, an: null, tx: x.tx || null }, sc = null;
+      try { sc = cScore(g, { dep: dep, imgKey: '__проверка__', dL: 0 }); } catch (e) { sc = null; }
+      CREFS = all;
+      var top = sc && sc[0] ? sc[0].k : '—', m = byM[x.m] = byM[x.m] || { n: 0, ok: 0 }; m.n++;
+      if (top === x.m) { ok++; m.ok++; } else bad.push({ x: x, top: top, p: sc && sc[0] ? sc[0].p : 0 });
+    });
+    CREFS = all;
+    // противоречия: почти одинаковые признаки (и текстура), разные минералы
+    var conf = [];
+    for (var i = 0; i < act.length; i++) for (var j = i + 1; j < act.length; j++) {
+      var a = act[i], b = act[j]; if (a.m === b.m) continue;
+      var d = Math.pow((a.b - b.b) / 0.15, 2) + Math.pow((a.rg - b.rg) / 0.06, 2) + Math.pow((a.bg - b.bg) / 0.06, 2) + cTxD2(a.tx, b.tx);
+      if (d < 2) conf.push([a, b]);
+    }
+    box.append(el('p', null, 'Меток: ' + act.length + '. Без каждой из них программа по остальным меткам и библиотеке определяет правильно ' + ok + ' (' + Math.round(ok * 100 / act.length) + ' %).'));
+    var t = el('table', 'ctab'), h = el('tr'); ['Минерал', 'Меток', 'Узнаёт сама'].forEach(function (q) { h.append(el('th', null, q)); }); t.append(h);
+    Object.keys(byM).sort(function (p, q) { return byM[q].n - byM[p].n; }).forEach(function (k) { var tr = el('tr'); tr.append(el('td', null, k), el('td', null, String(byM[k].n)), el('td', null, byM[k].ok + ' (' + Math.round(byM[k].ok * 100 / byM[k].n) + ' %)')); t.append(tr); });
+    box.append(t);
+    if (bad.length) {
+      box.append(el('p', 'note', 'Не узнаёт без подсказки (' + bad.length + '): обычно это редкие минералы с одной меткой или зёрна, похожие на другой минерал. Чем больше таких меток с разных снимков, тем лучше программа учится. Если метка ошибочна — удалите её.'));
+      var ul = el('ul', 'note'); bad.slice(0, 30).forEach(function (q) { var li = el('li', null, q.x.m + ' — программа без метки: ' + q.top + ' (' + Math.round(q.p * 100) + ' %), снимок ' + cImgName(q.x.img) + ' '), bt = el('button', null, 'удалить метку'); bt.type = 'button'; bt.addEventListener('click', function () { var id = cRefId(q.x); CREFS = CREFS.filter(function (y) { return y !== q.x; }); cPicDel(id); cRefsSave(); countRefinish(); cMemCheck(); }); li.append(bt); ul.append(li); }); box.append(ul);
+    }
+    if (conf.length) {
+      box.append(el('p', 'note', 'Противоречивые метки (' + conf.length + '): одинаковые по цвету и текстуре зёрна отмечены как разные минералы. Программа не может их различить — проверьте и оставьте верную; если минералы действительно неразличимы в отражённом свете, нужен снимок в скрещённых николях.'));
+      var ul2 = el('ul', 'note'); conf.slice(0, 20).forEach(function (c) { ul2.append(el('li', null, c[0].m + ' (' + cImgName(c[0].img) + ') ↔ ' + c[1].m + ' (' + cImgName(c[1].img) + ')')); }); box.append(ul2);
+    }
+  }
   // ---- быстрая разметка: выбрать минерал один раз и щёлкать зёрна подряд ----
   function cQuickUi() {
     var host = $('c-refs'); if (!host || $('c-quick')) return;
@@ -5177,7 +5220,7 @@ function analyse(canvas, mergeD) {
     sel.addEventListener('change', function () { MEM.quick = sel.value; wrap.classList.toggle('on', !!sel.value); var v = $('vcv'); if (v) v.style.cursor = sel.value ? 'copy' : ''; });
     lab.append(sel); wrap.append(lab); host.parentNode.insertBefore(wrap, host.nextSibling);
   }
-  setTimeout(function () { try { cQuickUi(); } catch (e) { /* панель подсчёта ещё не создана */ } }, 0);
+  setTimeout(function () { try { cQuickUi(); } catch (e) { /* панель подсчёта ещё не создана */ } var b = $('learn-check-go'); if (b) b.addEventListener('click', cMemCheck); }, 0);
   // ===== MEMORY-END =====
   // ===== PHASE-BEGIN: разделение срастаний внутри обломка (борнит с ламелями халькопирита, кайма ковеллина, пирит с халькопиритом) =====
   // Обломок, в котором пиксели образуют две разные по цвету/яркости сплошные области, делится на два обломка.
