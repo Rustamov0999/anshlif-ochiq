@@ -516,6 +516,9 @@ html.no-fx .bb-fx { opacity: .9; }
 .pc-top { display: flex; flex-wrap: wrap; gap: .6em; align-items: center; margin-bottom: .3em; }
 .pc-wrap { display: inline-block; overflow: hidden; border-radius: 10px; background: #000; line-height: 0; }
 .pc-wrap canvas { display: block; cursor: crosshair; touch-action: none; }
+.tips { margin: .4em 0 1em; padding: .6em .9em; border-radius: 12px; background: rgba(201,151,63,.10); border: 1px solid rgba(201,151,63,.35); }
+.tips summary { cursor: pointer; font-weight: 600; }
+.tips ol { margin: .6em 0 .2em 1.2em; padding: 0; } .tips li { margin: .35em 0; line-height: 1.45; }
 /* FX-END */
 </style>
 
@@ -4731,6 +4734,20 @@ function analyse(canvas, mergeD) {
       '<p><b>Что не меняется само.</b> Параметры библиотеки минералов (яркость, R/G, B/G) не меняются от меток. Если меток одного минерала накопилось достаточно (от 3), ниже можно записать их медианные значения в библиотеку («Сохранить исправления в библиотеку»).</p>' +
       '<p><b>Наборы эталонов.</b> Для разных руд, пород, объективов или условий съёмки заведите отдельные наборы. Новые метки попадают в выбранный набор, и при определении используется только он. Метки других наборов хранятся и не мешают.</p></details>' +
       '<div class="row learn-sets"><label class="sl">Набор эталонов <select id="learn-set"></select></label> <button type="button" id="learn-new">Новый набор…</button> <button type="button" id="learn-exp">Экспорт (метки и склейки)</button> <button type="button" id="learn-imp">Импорт</button><input type="file" id="learn-file" accept=".json,application/json" hidden></div>' +
+      '<details class="tips" id="learn-tips"><summary>Советы минералогу: как учить программу</summary>' +
+      '<ol>' +
+      '<li><b>Отмечайте чистые зёрна.</b> Один минерал на зерно, без каймы и ламелей другого минерала, не на краю кадра, не мельче 10 px, без пересвета. По смешанному зерну программа учится неправильно.</li>' +
+      '<li><b>Сколько меток.</b> Для каждого основного минерала — 10–20 зёрен с разных снимков и проб; для редких — хотя бы 3–5. Метки с одного снимка учат хуже, чем с нескольких.</li>' +
+      '<li><b>Исправляйте ошибки программы.</b> Исправление (программа сказала X — вы отметили Y) весит в 1,5 раза больше подтверждения, и ошибка X у похожих зёрен больше не повторяется — на этом и на других снимках.</li>' +
+      '<li><b>Быстрая разметка.</b> В разделе «Подсчёт зёрен» выберите минерал в поле «Быстрая разметка» и щёлкайте зёрна подряд — каждое отмечается сразу.</li>' +
+      '<li><b>Читайте подсказку после метки.</b> «Переопределено ещё N зёрен (раньше: …)». Если поменялось много зёрен неожиданного минерала (например, 30 зёрен халькопирита стали борнитом) — метка, скорее всего, на смешанном зерне: удалите её в «Фото эталонов» или «Истории».</li>' +
+      '<li><b>Проверяйте память раз в неделю.</b> Кнопка «Проверить память» покажет, какие минералы программа уже узнаёт сама, какие нет и какие метки противоречат друг другу. Противоречивые и ошибочные метки удаляйте.</li>' +
+      '<li><b>Неразличимые в отражённом свете пары:</b> сфалерит / гётит / магнетит, гематит / халькозин / куприт, ковеллин / дигенит. Для них загрузите снимок того же поля в скрещённых николях (XPL) — анизотропия и внутренние рефлексы решают.</li>' +
+      '<li><b>Наборы эталонов.</b> Для разных руд, другого микроскопа, камеры или освещения создайте отдельный набор («Новый набор…») — метки из разных условий съёмки не смешиваются.</li>' +
+      '<li><b>Съёмка.</b> Одинаковые настройки камеры и баланс белого; фокус по зёрнам; пересвет не больше 10 % площади руды (блок «Качество снимка»); освещение по Кёлеру; масштабная линейка в кадре.</li>' +
+      '<li><b>Проба — несколько полей.</b> Снимайте 5–10 полей по всей площади аншлифа и добавляйте в отчёт с одинаковым названием пробы — программа покажет погрешность и сколько полей ещё нужно.</li>' +
+      '<li><b>Резервная копия памяти.</b> «Экспорт» сохраняет метки с фото в файл — его можно перенести на другой компьютер или передать коллеге («Импорт»). Папку data рядом с программой тоже копируйте при переезде.</li>' +
+      '</ol></details>' +
       '<div id="learn-body"><div id="learn-stat"></div><h3>Проверка памяти</h3><p class="note">Каждая метка по очереди скрывается, и программа определяет это зерно по остальным меткам и библиотеке. Так видно, что она уже знает сама, где путается и какие метки противоречат друг другу.</p><div class="seg"><button type="button" id="learn-check-go">Проверить память</button></div><div id="learn-check"></div><h3>Фото эталонов (память программы)</h3><div id="learn-gal"></div><h3>История исправлений</h3><div id="learn-hist"></div><h3>Сохранить исправления в библиотеку</h3><div id="learn-lib"></div></div>';
     after.parentNode.insertBefore(s, after.nextSibling);
     $('learn-set').addEventListener('change', function () { CSET = this.value; try { localStorage.setItem(CSET_KEY, CSET); } catch (e) { /* без памяти */ } HIST.lim = 60; cHistUi(); cRefsUi(); countRefinish(); });
@@ -5220,7 +5237,9 @@ function analyse(canvas, mergeD) {
     sel.addEventListener('change', function () { MEM.quick = sel.value; wrap.classList.toggle('on', !!sel.value); var v = $('vcv'); if (v) v.style.cursor = sel.value ? 'copy' : ''; });
     lab.append(sel); wrap.append(lab); host.parentNode.insertBefore(wrap, host.nextSibling);
   }
-  setTimeout(function () { try { cQuickUi(); } catch (e) { /* панель подсчёта ещё не создана */ } var b = $('learn-check-go'); if (b) b.addEventListener('click', cMemCheck); }, 0);
+  setTimeout(function () { try { cQuickUi(); } catch (e) { /* панель подсчёта ещё не создана */ } var b = $('learn-check-go'); if (b) b.addEventListener('click', cMemCheck);
+    var tp = $('learn-tips'); if (tp) { try { if (!localStorage.getItem('anshlif_tips_seen')) { tp.open = true; localStorage.setItem('anshlif_tips_seen', '1'); } } catch (e) { /* без памяти */ } } // при первом запуске советы раскрыты
+  }, 0);
   // ===== MEMORY-END =====
   // ===== PHASE-BEGIN: разделение срастаний внутри обломка (борнит с ламелями халькопирита, кайма ковеллина, пирит с халькопиритом) =====
   // Обломок, в котором пиксели образуют две разные по цвету/яркости сплошные области, делится на два обломка.
