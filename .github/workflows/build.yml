@@ -30,7 +30,7 @@ jobs:
       - name: Versiya
         shell: pwsh
         run: |
-          $v = "2.${{ github.run_number }}"
+          $v = "3.${{ github.run_number }}"
           "VERSION = `"$v`"" | Out-File -Encoding utf8 anshlif\_version.py
           python make_version.py $v version.txt
           "ANSHLIF_VER=$v" | Out-File $env:GITHUB_ENV -Append -Encoding utf8
@@ -170,7 +170,7 @@ jobs:
 
       - name: Anshlif.app yig'ish
         run: |
-          V="2.${{ github.run_number }}"
+          V="3.${{ github.run_number }}"
           echo "VERSION = \"$V\"" > anshlif/_version.py
           pyinstaller --noconfirm --onedir --windowed --name Anshlif \
             --icon assets/anshlif256.png --osx-bundle-identifier uz.rustamov.anshlif \
@@ -233,14 +233,11 @@ jobs:
 
       - uses: softprops/action-gh-release@v2
         with:
-          tag_name: v2.${{ github.run_number }}
-          name: Anshlif — версия 2.${{ github.run_number }}
+          tag_name: v3.${{ github.run_number }}
+          name: Anshlif — версия 3.${{ github.run_number }}
           body: |
             **Windows 10 / 11 (64-bit):** **Anshlif-papka.zip** — портативная версия: распакуйте и откройте `Anshlif.exe`; программа, библиотеки и база (папка `data`) лежат вместе, интернет не нужен, всё переносится вместе с папкой. Или **Anshlif-Setup.exe** — установщик (база в %APPDATA%\Anshlif).
-            **macOS — Apple Silicon (M1, M2, M3, M4):** **Anshlif-mac-Apple-Silicon.dmg**
-            **macOS — Intel:** **Anshlif-mac-Intel.dmg**
-            Mac, первый запуск: правая кнопка на Anshlif -> Открыть (программа не подписана Apple); при «повреждён» — `xattr -cr /Applications/Anshlif.app`.
-            Данные: Windows — %APPDATA%\Anshlif; macOS — ~/Library/Application Support/Anshlif. Отчёты: Документы/Anshlif.
+            Данные: папка `data` рядом с Anshlif.exe (портативная версия) или %APPDATA%\Anshlif (установщик). Отчёты: Документы/Anshlif.
             Разработчик: Rustamov_Oybek (при участии Claude, Anthropic).
           files: out/*
           make_latest: true
