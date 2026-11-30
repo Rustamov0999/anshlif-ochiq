@@ -972,7 +972,7 @@ function analyse(canvas, mergeD) {
 
   // Автоматический масштаб: ищем зелёную линейку на снимке и заполняем «Ширина кадра, мм». Если пользователь ввёл вручную — не трогаем.
   function autoScale(c) {
-    var f = $("wmm"), bar = cScaleBar(c), barUm = parseFloat(($("c-bar") || {}).value), key = "shlif_scale_" + c.width + "x" + c.height;
+    var f = $("wmm"), bar = cScaleBar(c), barUm = cBarUm(c, bar), key = "shlif_scale_" + c.width + "x" + c.height;
     if (f.getAttribute("data-user") === "1" && f.value) return;
     var note = $("c-scale0");
     if (bar && barUm > 0) {
@@ -1407,20 +1407,40 @@ function analyse(canvas, mergeD) {
     if (!el) { el = document.createElement('div'); el.id = 'c-learn-note'; el.setAttribute('role', 'status'); el.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);max-width:620px;padding:10px 16px;border-radius:12px;background:#2b2116;color:#ffe2a8;border:1px solid #c9973f;font-size:13.5px;line-height:1.4;box-shadow:0 10px 30px rgba(0,0,0,.35);z-index:9998'; document.body.append(el); }
     el.textContent = t; el.hidden = false; clearTimeout(el._t); el._t = setTimeout(function () { el.hidden = true; }, 7000);
   }
-  function cLabelGrain(st, q, m, at, src) { // метка зерна подсчёта из любого режима — в общую базу эталонов; at = [x, y] точки щелчка (в пикселях подсчёта)
+  // Метка: по умолчанию — только та часть зерна, по которой щёлкнули (фаза срастания: магнетит и гематит одного зерна, обломок);
+  // «целиком» — все части и фазы зерна. Признаки эталона берутся у отмеченной части, а не у смеси фаз.
+  function cLabelApply(c, g, m, m0, at, whole, src, prev) {
+    var key = c.imgKey || 'img', single = !whole && !!at && g.members.length > 1;
+    var T = single ? [m0] : g.members.slice();
+    T.forEach(function (fi) { var f = c.frags[fi]; if (!f) return; f.user = m; if (!single) (f.phaseOf || []).forEach(function (q) { if (c.frags[q]) c.frags[q].user = m; }); });
+    CREFS = CREFS.filter(function (x) { return !(x.img === key && T.indexOf(cFi(x)) >= 0); });
+    var S = single ? c.frags[m0] : g; if (!S || !S.f) S = g;
+    var pt = at ? [(at[0] + 0.5) / c.w, (at[1] + 0.5) / c.h] : cFragPoint(c, m0); // доли ширины/высоты снимка
+    if (S.f) CREFS.push({ ex: { cv: +((S.raw && S.raw.cv) || 0).toFixed(3), sat: +((S.raw && S.raw.sat) || 0).toFixed(3), dpx: Math.round(S.dpx || g.dpx || 0), el: S.fmax ? +(S.fmax / Math.max(1, S.fmin)).toFixed(2) : g.fmax ? +(g.fmax / Math.max(1, g.fmin)).toFixed(2) : undefined, an: g.an != null && isFinite(g.an) ? +g.an.toFixed(3) : undefined },
+      m: m, b: +S.f.b.toFixed(4), rg: +S.f.rg.toFixed(4), bg: +S.f.bg.toFixed(4), img: key, k2: cKey2(c), fid: m0, px: pt ? pt[0] : undefined, py: pt ? pt[1] : undefined, set: CSET || 'Общий', t: Date.now(),
+      pred: prev && prev.pred || g.auto, pc: prev && prev.pred ? prev.pc : +(g.autoConf || 0).toFixed(2), src: src || undefined, one: single ? 1 : undefined }); /* one — отмечена только эта часть (фаза) зерна */
+    return single;
+  }
+  function cLabelGrain(st, q, m, at, src, whole) { // метка зерна подсчёта из любого режима — в общую базу эталонов; at = [x, y] точки щелчка (в пикселях подсчёта)
     var c = st.cnt, g = c && c.grains[q]; if (!g || C_MINS.indexOf(m) < 0) return;
     var before = cGroupsSnap(c);
     var key = c.imgKey || 'img', m0 = g.members[0];
     // метка привязывается к обломку под щелчком: после пересчёта (иная склейка) она остаётся на том месте, куда щёлкнули
     if (at && c.fcomp) { var fa = c.fcomp[at[1] * c.w + at[0]]; if (fa >= 0 && g.members.indexOf(fa) >= 0) m0 = fa; else at = null; }
-    var old = CREFS.filter(function (x) { return x.img === key && g.members.indexOf(cFi(x)) >= 0; })[0];
-    g.members.forEach(function (fi) { c.frags[fi].user = m; (c.frags[fi].phaseOf || []).forEach(function (q) { if (c.frags[q]) c.frags[q].user = m; }); });
-    CREFS = CREFS.filter(function (x) { return !(x.img === key && g.members.indexOf(cFi(x)) >= 0); });
-    var pt = at ? [(at[0] + 0.5) / c.w, (at[1] + 0.5) / c.h] : cFragPoint(c, m0); // доли ширины/высоты снимка
-    if (g.f) CREFS.push({ ex: { cv: +((g.raw && g.raw.cv) || 0).toFixed(3), sat: +((g.raw && g.raw.sat) || 0).toFixed(3), dpx: Math.round(g.dpx || 0), el: g.fmax ? +(g.fmax / Math.max(1, g.fmin)).toFixed(2) : undefined, an: g.an != null && isFinite(g.an) ? +g.an.toFixed(3) : undefined }, m: m, b: +g.f.b.toFixed(4), rg: +g.f.rg.toFixed(4), bg: +g.f.bg.toFixed(4), img: key, k2: cKey2(c), fid: m0, px: pt ? pt[0] : undefined, py: pt ? pt[1] : undefined, set: CSET || 'Общий', t: Date.now(), pred: old ? old.pred : g.auto, pc: old ? old.pc : +(g.autoConf || 0).toFixed(2), src: src || (old && old.src) || undefined });
+    var old = CREFS.filter(function (x) { return x.img === key && cFi(x) === m0; })[0] || CREFS.filter(function (x) { return x.img === key && g.members.indexOf(cFi(x)) >= 0; })[0];
+    cLabelApply(c, g, m, m0, at, !!whole, src || (old && old.src), old);
     cRefsSave(); countFinish(c);
     var gN = c.grains.filter(function (z) { return z.members.indexOf(m0) >= 0; })[0]; if (gN) { cMemAttach(c, gN, m); cRefsSave(); }
     cLearnNote(c, m, before);
+  }
+  function cLabelMany(st, ids, m) { // «общая разметка»: все выбранные зёрна целиком — одним пересчётом
+    var c = st.cnt; if (!c || C_MINS.indexOf(m) < 0 || !ids.length) return 0;
+    var before = cGroupsSnap(c), key = c.imgKey || 'img', n = 0;
+    ids.slice(0, 400).forEach(function (q) { var g = c.grains[q]; if (!g || g.del) return;
+      var m0 = g.members.slice().sort(function (a, b) { return (c.frags[b] ? c.frags[b].area : 0) - (c.frags[a] ? c.frags[a].area : 0); })[0];
+      var old = CREFS.filter(function (x) { return x.img === key && g.members.indexOf(cFi(x)) >= 0; })[0];
+      cLabelApply(c, g, m, m0, null, true, old && old.src, old); n++; });
+    cRefsSave(); countFinish(c); cLearnNote(c, m, before); return n;
   }
   // Qoida bo'yicha dastlabki taklif (faqat oddiy qaytgan yorug'lik rangi). Belgilangan donalar bo'lsa, ular ustun turadi.
   var ORE_FROM_GROUP = { 'пирит': 'py', 'халькопирит': 'cp', 'борнит': 'bn', 'ковеллин': 'cv', 'халькозин/дигенит (сине-серые)': 'cvg', 'галенит (бело-серый)': 'wht',
@@ -2566,8 +2586,8 @@ function analyse(canvas, mergeD) {
     { k: 'молибденит', B: 0.45, RG: 0.72, BG: 1.38, sB: 0.3, an: 0.75, cv: 1, lath: 1, src: 'BX51' },
     { k: 'сфалерит', B: 0.2, RG: 0.67, BG: 1.87, sB: 0.25, an: 0.7, src: 'BX51' },
     { k: 'галенит', B: 1.9, RG: 0.72, BG: 2.1, sB: 0.3, an: 0, src: 'BX51' }, // 26.11: зерно галенита, отмеченное минералогом (по спектру UPM было 0,82 / 0,71 / 1,67)
-    { k: 'магнетит', B: 0.33, RG: 0.75, BG: 1.56, sB: 0.25, an: 0, eq: 1, src: 'UPM' },
-    { k: 'гематит', B: 0.61, RG: 0.75, BG: 1.57, sB: 0.25, an: 0.5, lath: 1, src: 'UPM' },
+    { k: 'магнетит', B: 0.25, RG: 0.87, BG: 1.8, sB: 0.25, an: 0, eq: 1, src: 'BX51' }, /* 30.11: по снимку минералога (мартит: магнетит + гематит) */
+    { k: 'гематит', B: 0.5, RG: 0.72, BG: 2.02, sB: 0.25, an: 0.5, lath: 1, src: 'BX51' }, /* гематит ярче магнетита ×2 и голубее; магнетит — розовато-бурый */
     { k: 'гётит', B: 0.17, RG: 0.65, BG: 1.73, sB: 0.25, an: 0.5, src: 'UPM' },
     { k: 'гидроокислы Fe', B: 0.14, RG: 0.75, BG: 1.6, sB: 0.35, an: 0.5, src: 'оценка' },
     { k: 'куприт', B: 0.42, RG: 0.6, BG: 1.78, sB: 0.25, an: 0.6, src: 'UPM' },
@@ -2642,7 +2662,7 @@ function analyse(canvas, mergeD) {
     var now = {};
     CREFS.forEach(function (x) {
       var id = cRefId(x); now[id] = 1; var cur = REFDB.rows[id];
-      if (cur && cur.m === x.m && cur.b === x.b && cur.pred === x.pred && cur.px === x.px && cur.fid === x.fid && (cur.set || '') === (x.set || '') && String(cur.tx || '') === String(x.tx || '') && (cur.src || '') === (x.src || '')) { x.synced = true; return; }
+      if (cur && cur.m === x.m && cur.b === x.b && cur.pred === x.pred && cur.px === x.px && cur.fid === x.fid && (cur.set || '') === (x.set || '') && String(cur.tx || '') === String(x.tx || '') && (cur.src || '') === (x.src || '') && !cur.one === !x.one) { x.synced = true; return; }
       if (REFDB.pend[id] === 'set') return;
       REFDB.pend[id] = 'set';
       var doc = { m: x.m, b: x.b, rg: x.rg, bg: x.bg, img: String(x.img).slice(0, 200), fid: x.fid, t: x.t || Date.now() };
@@ -2651,6 +2671,7 @@ function analyse(canvas, mergeD) {
       if (x.k2) doc.k2 = String(x.k2).slice(0, 80);
       if (x.set) doc.set = String(x.set).slice(0, 60);
       if (x.src === 'g' || x.src === 'img') doc.src = x.src; /* g — карточка зерна, img — подпись минералога на снимке */
+      if (x.one) doc.one = 1;
       if (x.ex) doc.ex = { cv: x.ex.cv, sat: x.ex.sat, dpx: x.ex.dpx, el: x.ex.el, an: x.ex.an };
       if (x.tx && x.tx.length === 3 && x.tx.every(isFinite)) doc.tx = x.tx.map(Number);
       REFDB.api.collection('refs').doc(id).set(doc)
@@ -2667,7 +2688,7 @@ function analyse(canvas, mergeD) {
   var refTimer = 0;
   function cRefsFromDb(snap) {
     var rows = {}, next = [];
-    snap.docs.forEach(function (d) { var o = d.data(); if (cRefOk(o)) { rows[d.id] = o; next.push({ src: o.src === 'g' || o.src === 'img' ? o.src : undefined, ex: o.ex && typeof o.ex === 'object' ? o.ex : undefined, tx: Array.isArray(o.tx) && o.tx.length === 3 && o.tx.every(isFinite) ? o.tx.map(Number) : undefined, k2: o.k2 ? String(o.k2) : undefined, px: typeof o.px === 'number' ? o.px : undefined, py: typeof o.py === 'number' ? o.py : undefined, set: o.set ? String(o.set) : undefined, m: o.m, b: o.b, rg: o.rg, bg: o.bg, img: String(o.img || ''), fid: o.fid, t: o.t, pred: C_MINS.indexOf(o.pred) >= 0 ? o.pred : undefined, pc: o.pc, synced: true }); } });
+    snap.docs.forEach(function (d) { var o = d.data(); if (cRefOk(o)) { rows[d.id] = o; next.push({ one: o.one ? 1 : undefined, src: o.src === 'g' || o.src === 'img' ? o.src : undefined, ex: o.ex && typeof o.ex === 'object' ? o.ex : undefined, tx: Array.isArray(o.tx) && o.tx.length === 3 && o.tx.every(isFinite) ? o.tx.map(Number) : undefined, k2: o.k2 ? String(o.k2) : undefined, px: typeof o.px === 'number' ? o.px : undefined, py: typeof o.py === 'number' ? o.py : undefined, set: o.set ? String(o.set) : undefined, m: o.m, b: o.b, rg: o.rg, bg: o.bg, img: String(o.img || ''), fid: o.fid, t: o.t, pred: C_MINS.indexOf(o.pred) >= 0 ? o.pred : undefined, pc: o.pc, synced: true }); } });
     var locById = {}; CREFS.forEach(function (x) { locById[cRefId(x)] = x; });
     next.forEach(function (y) { var l = locById[cRefId(y)]; if (l && l.tx && !y.tx) y.tx = l.tx; }); // текстура дописана локально, а база ещё не обновилась
     CREFS.forEach(function (x) { var id = cRefId(x); if (rows[id]) return; if (x.synced) return; /* удалено в общей базе */ next.push(x); });
@@ -2715,7 +2736,7 @@ function analyse(canvas, mergeD) {
       else if (x.fid >= 0 && x.fid < r.frags.length) fi = x.fid;
       if (fi >= 0 && r.frags[fi] && !r.frags[fi].del) {
         r.frags[fi].user = x.m; x._fi = fi; n++; // номер обломка может смениться (иная склейка/деление) — запоминаем текущий, сохранённый fid не трогаем (по нему хранится фото метки)
-        var ph = r.frags[fi].phaseOf; if (ph) ph.forEach(function (q) { if (r.frags[q] && !r.frags[q].user) r.frags[q].user = x.m; }); // метка на срастании — минералог отметил зерно целиком
+        var ph = r.frags[fi].phaseOf; if (ph && !x.one) ph.forEach(function (q) { if (r.frags[q] && !r.frags[q].user) r.frags[q].user = x.m; }); // метка «целиком» на срастании — и на вторую фазу; метка части — только на свою
       }
     });
     return n;
@@ -2891,6 +2912,7 @@ function analyse(canvas, mergeD) {
       var gum = r.gapUm, gap = r.upx ? Math.round(gum / r.upx) : Math.round(gum * Math.max(1, r.w / 800));
       gap = Math.max(2, Math.min(16, gap || 2)); r.gapPx = gap;
       var pair = cContacts(r, gap);
+      var CAND = [];
       Object.keys(pair).forEach(function (k) {
         if (pair[k] < 3) return;
         k = +k; var a = Math.floor(k / 1048576), c = k % 1048576, A = F[a], C = F[c];
@@ -2899,12 +2921,27 @@ function analyse(canvas, mergeD) {
         if (A.phaseOf && C.phaseOf && A.phaseOf[0] === C.phaseOf[0] && A.phaseOf[1] === C.phaseOf[1] && !(A.user && A.user === C.user)) return; // минералог отметил зерно целиком — фазы снова одно зерно // две фазы одного срастания не склеиваются обратно
         // два крупных обломка, уверенно определённых как разные минералы (борнит с ламелями халькопирита, галенит рядом с халькопиритом), не склеиваются
         if (A.area >= 60 && C.area >= 60 && A.f && C.f) { var ta = cTop(A), tc = cTop(C); if (ta && tc && ta.k !== tc.k && ta.p > 0.7 && tc.p > 0.7) return; }
+        // отмеченная часть не «перетягивает» соседа, который сам уверенно другой минерал (метка на гематите не красит прилегающий магнетит)
+        if ((A.user && !C.user && C.area >= 60 && C.f) || (C.user && !A.user && A.area >= 60 && A.f)) { var U2 = A.user ? C : A, lab2 = A.user || C.user, tu = cTop(U2); if (tu && tu.k !== lab2 && tu.p > 0.55) return; }
+        // крупные части с яркостью, различающейся вдвое (магнетит ↔ гематит), — разные минералы, даже если цвет близок
+        if (A.f && C.f && A.area >= 150 && C.area >= 150 && Math.abs(A.f.b - C.f.b) >= 0.6 && A.raw && C.raw && A.raw.sat < 0.15 && C.raw.sat < 0.15) return;
         var same;
+        var d2m = 0;
         if (A.f && C.f) {
           var db = (A.f.b - C.f.b) / 0.32, dr = (A.f.rg - C.f.rg) / 0.12, dg = (A.f.bg - C.f.bg) / 0.12;
-          same = db * db + dr * dr + dg * dg < 9; // < 3σ: один и тот же минерал (края у трещин темнее — по яркости допуск шире)
+          d2m = db * db + dr * dr + dg * dg; same = d2m < 9; // < 3σ: один и тот же минерал (края у трещин темнее — по яркости допуск шире)
         } else same = cClassify(A.L, A.a, A.b) === cClassify(C.L, C.a, C.b);
-        if (same) { var ra = root(a), rc = root(c); if (ra !== rc) par[Math.max(ra, rc)] = Math.min(ra, rc); }
+        if (same) CAND.push([d2m, a, c]);
+      });
+      // склейка от самых похожих пар; группа не склеивается с группой, где есть крупная часть другого минерала
+      // (мелкие «мостики» на стыке магнетита и гематита иначе соединяли бы обе фазы в одно зерно)
+      var ANC = {}; F.forEach(function (f, i) { if (!f || f.del || f.dark || !f.f || f.area < 150) return; var k0 = f.user || (function () { var t = cTop(f); return t && t.p > 0.55 ? t.k : null; })(); if (k0) ANC[i] = {}; if (k0) ANC[i][k0] = 1; });
+      CAND.sort(function (p1, p2) { return p1[0] - p2[0]; }).forEach(function (pc) {
+        var ra = root(pc[1]), rc = root(pc[2]); if (ra === rc) return;
+        var A1 = ANC[ra], C1 = ANC[rc];
+        if (A1 && C1) { var ka = Object.keys(A1), kc = Object.keys(C1); if (!ka.some(function (k) { return C1[k]; })) return; }
+        var lo = Math.min(ra, rc), hi = Math.max(ra, rc); par[hi] = lo;
+        if (ANC[hi]) { ANC[lo] = ANC[lo] || {}; Object.keys(ANC[hi]).forEach(function (k) { ANC[lo][k] = 1; }); }
       });
     }
     F.forEach(function (f, i) { // фазы срастания, которые минералог отметил одним минералом, — снова одно зерно
@@ -3243,9 +3280,9 @@ function analyse(canvas, mergeD) {
     var opts = countReadOpts(st), t0 = performance.now();
     var barNote = '';
     countSource(st).then(function (src) {
-      var bar = cScaleBar(src), barUm = parseFloat($('c-bar').value), manual = parseFloat($('c-w').value) > 0;
+      var bar = cScaleBar(src), barUm = cBarUm(src, bar), manual = parseFloat($('c-w').value) > 0;
       if (manual) barNote = 'Масштаб задан вручную: ширина кадра ' + $('c-w').value + ' мкм.';
-      else if (bar && barUm > 0) { opts.umPerPx = (barUm / bar.px) * (src.width / opts.baseW); barNote = 'Линейка найдена автоматически: ' + bar.px + ' px = ' + barUm + ' мкм → ' + (barUm / bar.px).toFixed(4) + ' мкм/px (' + (bar.px / barUm).toFixed(3) + ' px/мкм). Точность ±' + (100 / bar.px).toFixed(2) + ' % по длине.'; }
+      else if (bar && barUm > 0) { opts.umPerPx = (barUm / bar.px) * (src.width / opts.baseW); barNote = 'Линейка найдена автоматически: ' + bar.px + ' px = ' + barUm + ' мкм → ' + (barUm / bar.px).toFixed(4) + ' мкм/px (' + (bar.px / barUm).toFixed(3) + ' px/мкм). Точность ±' + (100 / bar.px).toFixed(2) + ' % по длине.' + ($('c-bar').getAttribute('data-read') === '1' ? ' Длина «' + barUm + ' мкм» прочитана с подписи линейки — если неверно, введите своё число.' : ''); }
       else if (parseFloat($('wmm').value) > 0) { opts.umPerPx = parseFloat($('wmm').value) * 1000 / opts.baseW; barNote = 'Масштаб: ширина кадра ' + $('wmm').value + ' мм (' + (opts.umPerPx * opts.baseW / src.width).toFixed(4) + ' мкм/px).'; }
       else barNote = 'Линейка не найдена: размеры в пикселях. Введите ширину кадра в мм (вверху).';
       return countExec(src, opts, st);
@@ -3374,7 +3411,7 @@ function analyse(canvas, mergeD) {
       '<br>Цвет Lab: L ' + g.L.toFixed(0) + ', a ' + g.a.toFixed(0) + ', b ' + g.b.toFixed(0) + '</p>' +
       '<div class="lblq"><p class="note">Что это за минерал? Ответ запомнится и будет учитываться на всех следующих снимках (клавиши 1–4, Enter = верно, N = следующее сомнительное).</p>' +
       (function () { var q = []; if (!g.user && C_MINS.indexOf(g.auto) >= 0) q.push(g.auto); (g.cand || []).forEach(function (x) { if (q.indexOf(x.k) < 0 && x.k !== 'не определено') q.push(x.k); }); if (q.indexOf('не руда') < 0) q.push('не руда'); var conf0 = !g.user && C_MINS.indexOf(g.auto) >= 0; return q.slice(0, 4).map(function (k, i) { return '<button type="button" data-q="' + k + '"' + (i === 0 && conf0 ? ' class="primary"' : '') + '><b>' + (i + 1) + '</b> ' + (i === 0 && conf0 ? '✓ Верно: ' : '') + xe(k) + '</button>'; }).join(' '); })() +
-      '</div><p class="note">Другой минерал:</p>' +
+      '</div>' + (g.members.length > 1 ? '<p class="note"><label><input type="checkbox" id="c-lwhole"' + (C.whole ? ' checked' : '') + '> отмечать всё зерно целиком (все его части и фазы)</label> — иначе метка ставится только на ту часть зерна, по которой вы щёлкнули (например, гематит в срастании с магнетитом).</p>' : '') + '<p class="note">Другой минерал:</p>' +
       '<p class="row"><select id="c-lsel" style="width:auto">' + opts + '</select> <button type="button" id="c-lset">Отметить</button>' + (g.user ? ' <button type="button" id="c-lclr">Снять метку</button>' : '') + '</p>' +
       '<p class="row"><button type="button" id="c-mrg">Склеить с соседним зерном…</button>' + (cHasManual(c, g) ? ' <button type="button" id="c-umrg">Отменить ручную склейку</button>' : '') + '</p>' +
       '<p class="note">Зерно разбито трещиной или катаклазом на части? Нажмите «Склеить с соседним зерном…» и щёлкните другую часть (или Shift + щелчок). Склейка сохраняется в базе программы для этого снимка. Обратное — «Разделить» (автоматическая склейка) и «Отменить ручную склейку».</p>' +
@@ -3382,6 +3419,7 @@ function analyse(canvas, mergeD) {
     function regrab(m0, labeled) { countFinish(c); countRender(st); var ng = -1; c.grains.forEach(function (q, qi) { if (q.members.indexOf(m0) >= 0) ng = qi; }); if (labeled && C.autoNext) countNextUnsure(st); else countPick(st, ng); }
     var m0 = g.members[0], key = c.imgKey || 'img', at = null;
     if (C.lastXY && C.lastXY[2] === c.sel && c.fcomp) { var fa0 = c.fcomp[C.lastXY[1] * c.w + C.lastXY[0]]; if (fa0 >= 0 && g.members.indexOf(fa0) >= 0) { m0 = fa0; at = [C.lastXY[0], C.lastXY[1]]; } } // метка — на обломок под щелчком
+    var lw = $('c-lwhole'); if (lw) lw.addEventListener('change', function () { C.whole = lw.checked; });
     $('c-lset').addEventListener('click', function () {
       var m = $('c-lsel').value;
       countLabel(m);
@@ -3389,11 +3427,8 @@ function analyse(canvas, mergeD) {
     function countLabel(m) {
       if (C_MINS.indexOf(m) < 0) return;
       var before = cGroupsSnap(c);
-      var old = CREFS.filter(function (x) { return x.img === key && g.members.indexOf(cFi(x)) >= 0; })[0], prevPred = old && old.pred, prevPc = old && old.pc;
-      g.members.forEach(function (fi) { c.frags[fi].user = m; (c.frags[fi].phaseOf || []).forEach(function (q) { if (c.frags[q]) c.frags[q].user = m; }); });
-      CREFS = CREFS.filter(function (x) { return !(x.img === key && g.members.indexOf(cFi(x)) >= 0); });
-      var pt = at ? [(at[0] + 0.5) / c.w, (at[1] + 0.5) / c.h] : cFragPoint(c, m0); // доли ширины/высоты снимка
-      if (g.f) CREFS.push({ ex: { cv: +((g.raw && g.raw.cv) || 0).toFixed(3), sat: +((g.raw && g.raw.sat) || 0).toFixed(3), dpx: Math.round(g.dpx || 0), el: g.fmax ? +(g.fmax / Math.max(1, g.fmin)).toFixed(2) : undefined, an: g.an != null && isFinite(g.an) ? +g.an.toFixed(3) : undefined }, m: m, b: +g.f.b.toFixed(4), rg: +g.f.rg.toFixed(4), bg: +g.f.bg.toFixed(4), img: key, k2: cKey2(c), fid: m0, px: pt ? pt[0] : undefined, py: pt ? pt[1] : undefined, set: CSET || 'Общий', t: Date.now(), pred: prevPred || g.auto, pc: prevPred ? prevPc : +(g.autoConf || 0).toFixed(2), src: 'g' }); /* метка из карточки зерна — осознанный выбор минералога, весит больше */
+      var old = CREFS.filter(function (x) { return x.img === key && cFi(x) === m0; })[0] || CREFS.filter(function (x) { return x.img === key && g.members.indexOf(cFi(x)) >= 0; })[0];
+      cLabelApply(c, g, m, m0, at, !!C.whole || !at, 'g', old); /* метка из карточки зерна — осознанный выбор минералога, весит больше */
       cRefsSave(); regrab(m0, true);
       try { var cN = state[V.kind].cnt || c, gN = cN.grains.filter(function (z) { return z.members.indexOf(m0) >= 0; })[0]; if (gN) { cMemAttach(cN, gN, m); cRefsSave(); } cLearnNote(cN, m, before); } catch (eN) { /* подсказка не обязательна */ }
     }
@@ -3496,7 +3531,7 @@ function analyse(canvas, mergeD) {
   }
   // Масштаб: зелёная линейка BX51 на снимке, иначе ширина кадра, введённая вверху.
   function countScale(src, opts) {
-    var bar = cScaleBar(src), barUm = parseFloat($('c-bar').value), manual = parseFloat($('c-w').value) > 0;
+    var bar = cScaleBar(src), barUm = cBarUm(src, bar), manual = parseFloat($('c-w').value) > 0;
     if (manual) return 'Масштаб задан вручную: ширина кадра ' + $('c-w').value + ' мкм.';
     if (bar && barUm > 0) { opts.umPerPx = (barUm / bar.px) * (src.width / opts.baseW); return 'Линейка найдена автоматически: ' + bar.px + ' px = ' + barUm + ' мкм (' + (barUm / bar.px).toFixed(4) + ' мкм/px).'; }
     if (parseFloat($('wmm').value) > 0) { opts.umPerPx = parseFloat($('wmm').value) * 1000 / opts.baseW; return 'Масштаб: ширина кадра ' + $('wmm').value + ' мм.'; }
@@ -3881,11 +3916,11 @@ function analyse(canvas, mergeD) {
   cRefsUi();
   // Библиотека минералов программы: значения из базы заменяют встроенные
   // Уточнения по новым отмеченным зёрнам: применяются к строкам библиотеки, которые пользователь не менял, пока база программы старее версии 6
-  var CAL_V6 = { 'галенит': { B: 1.9, RG: 0.72, BG: 2.1, sB: 0.3, src: 'BX51' } };
+  var CAL_V6 = { 'галенит': { B: 1.9, RG: 0.72, BG: 2.1, sB: 0.3, src: 'BX51', v: 6 }, 'магнетит': { B: 0.25, RG: 0.87, BG: 1.8, sB: 0.25, src: 'BX51', v: 7 }, 'гематит': { B: 0.5, RG: 0.72, BG: 2.02, sB: 0.25, src: 'BX51', v: 7 } };
   window.anshlifApplyLibrary = function (lib) {
     (lib && lib.minerals || []).forEach(function (x) {
       var m = CM_BY[x.k]; if (!m) return;
-      if (CAL_V6[x.k] && !x.user_modified && (+lib.version || 0) < 6) Object.keys(CAL_V6[x.k]).forEach(function (f) { x[f] = CAL_V6[x.k][f]; });
+      if (CAL_V6[x.k] && !x.user_modified && (+lib.version || 0) < CAL_V6[x.k].v) Object.keys(CAL_V6[x.k]).forEach(function (f) { if (f !== 'v') x[f] = CAL_V6[x.k][f]; });
       ['B', 'RG', 'BG', 'sB', 'an'].forEach(function (f) { if (typeof x[f] === 'number' && isFinite(x[f])) m[f] = x[f]; });
       m.lB = Math.log(m.B); m.lRG = Math.log(m.RG); m.lBG = Math.log(m.BG);
       var nm = x.name || (x.k.charAt(0).toUpperCase() + x.k.slice(1));
@@ -4780,6 +4815,7 @@ function analyse(canvas, mergeD) {
       '<li><b>Съёмка.</b> Одинаковые настройки камеры и баланс белого; фокус по зёрнам; пересвет не больше 10 % площади руды (блок «Качество снимка»); освещение по Кёлеру; масштабная линейка в кадре. Снимок показывается как есть; кнопка ☀ под снимком делает тёмный снимок ярче только для просмотра.</li>' +
       '<li><b>Метка на срастании.</b> Если программа разделила зерно на две фазы (например, борнит и халькопирит), а вы считаете зерно одним минералом — отметьте его: обе фазы получат вашу метку и снова станут одним зерном.</li>' +
       '<li><b>Проба — несколько полей.</b> Снимайте 5–10 полей по всей площади аншлифа и добавляйте в отчёт с одинаковым названием пробы — программа покажет погрешность и сколько полей ещё нужно.</li>' +
+      '<li><b>Метка части и общая разметка.</b> Щелчок по зерну отмечает только ту его часть, по которой вы щёлкнули: в срастании магнетита с гематитом отметьте каждую фазу отдельно — метка на гематите не перекрасит магнетит. Чтобы отметить зерно целиком со всеми частями — галочка «всё зерно целиком» в карточке. Много одинаковых зёрен сразу: выберите минерал в «Быстрой разметке», нажмите «▭ Рамкой» и обведите область — все зёрна, которые хотя бы наполовину внутри, получат этот минерал. Обводите только однородные участки: рамка вокруг срастания отметит обе фазы одним минералом.</li>' +
       '<li><b>Подписи на снимках.</b> Если вы подписываете минералы в графическом редакторе — напечатанное название или сокращение (Py, Cp, Cv, «Борнит»…) в светлой рамке и цветная (зелёная, бирюзовая, красная) стрелка к зерну, — в режиме «Зёрна» нажмите «Прочитать подписи». Программа прочитает их без интернета и предложит сделать метками; вы подтверждаете каждую. Исправленная надпись запоминается. Серые и чёрные стрелки программа не прослеживает — предложит ближайшее к рамке зерно, его нужно проверить.</li>' +
       '<li><b>Сила памяти.</b> Самые весомые метки — поставленные в карточке зерна (режим «Зёрна»). Если программа медленно перенимает ваши решения — выберите «×2» или «×3» в разделе «Обучение программы»; если одна метка «перекрашивает» слишком много зёрен — «×1». В карточке зерна видно, откуда решение: библиотека, ваши метки или нейросеть.</li>' +
       '<li><b>Резервная копия памяти.</b> «Экспорт» сохраняет метки с фото в файл — его можно перенести на другой компьютер или передать коллеге («Импорт»). Папку data рядом с программой тоже копируйте при переезде.</li>' +
@@ -4808,7 +4844,7 @@ function analyse(canvas, mergeD) {
         (arr || []).forEach(function (x) {
           if (!x || C_MINS.indexOf(x.m) < 0 || ![x.b, x.rg, x.bg].every(function (v) { return typeof v === 'number' && isFinite(v); })) return;
           if (CREFS.some(function (y) { return y.img === x.img && y.fid === x.fid && y.m === x.m && cSetOf(y) === cSetOf(x); })) return;
-          var nx = { tx: Array.isArray(x.tx) && x.tx.length === 3 && x.tx.every(isFinite) ? x.tx : undefined, k2: x.k2 ? String(x.k2) : undefined, m: x.m, b: x.b, rg: x.rg, bg: x.bg, img: String(x.img || 'import'), fid: x.fid, px: x.px, py: x.py, set: x.set || CSET, t: x.t || Date.now(), pred: C_MINS.indexOf(x.pred) >= 0 ? x.pred : undefined, pc: typeof x.pc === 'number' ? x.pc : undefined, src: x.src === 'g' || x.src === 'img' ? x.src : undefined, ex: x.ex && typeof x.ex === 'object' ? x.ex : undefined }; CREFS.push(nx); add++;
+          var nx = { tx: Array.isArray(x.tx) && x.tx.length === 3 && x.tx.every(isFinite) ? x.tx : undefined, k2: x.k2 ? String(x.k2) : undefined, m: x.m, b: x.b, rg: x.rg, bg: x.bg, img: String(x.img || 'import'), fid: x.fid, px: x.px, py: x.py, set: x.set || CSET, t: x.t || Date.now(), pred: C_MINS.indexOf(x.pred) >= 0 ? x.pred : undefined, pc: typeof x.pc === 'number' ? x.pc : undefined, one: x.one ? 1 : undefined, src: x.src === 'g' || x.src === 'img' ? x.src : undefined, ex: x.ex && typeof x.ex === 'object' ? x.ex : undefined }; CREFS.push(nx); add++;
           var pic = j.pics && j.pics[cRefId(x)]; if (typeof pic === 'string' && pic.indexOf('data:image/') === 0 && pic.length < 200000) cPicSave(nx, pic);
         });
         (j.merges || []).forEach(function (x) { if (x && x.img && Array.isArray(x.a) && Array.isArray(x.b) && !CMERGES.some(function (y) { return cMergeId(y) === cMergeId(x); })) { cMergeAdd({ img: x.img, a: x.a, b: x.b, t: x.t || Date.now() }); am++; } });
@@ -5271,7 +5307,38 @@ function analyse(canvas, mergeD) {
     var o0 = el('option', null, '— выключено —'); o0.value = ''; sel.append(o0);
     C_MINS.forEach(function (k) { var o = el('option', null, k); o.value = k; sel.append(o); });
     sel.addEventListener('change', function () { MEM.quick = sel.value; wrap.classList.toggle('on', !!sel.value); var v = $('vcv'); if (v) v.style.cursor = sel.value ? 'copy' : ''; });
-    lab.append(sel); wrap.append(lab); host.parentNode.insertBefore(wrap, host.nextSibling);
+    lab.append(sel); wrap.append(lab);
+    var rb = el('button', null, '▭ Рамкой'); rb.type = 'button'; rb.id = 'c-qrect'; rb.setAttribute('aria-pressed', 'false'); rb.title = 'Общая разметка: обведите рамкой область — все зёрна внутри получат выбранный минерал';
+    var hint = el('span', 'note', ''); hint.id = 'c-qrect-note';
+    rb.addEventListener('click', function () { MEM.rect = !MEM.rect; rb.setAttribute('aria-pressed', MEM.rect ? 'true' : 'false'); rb.classList.toggle('on', MEM.rect);
+      hint.textContent = MEM.rect ? (MEM.quick ? ' Режим «Зёрна»: протяните рамку мышью по снимку — все зёрна внутри станут «' + MEM.quick + '».' : ' Сначала выберите минерал в списке слева.') : ''; });
+    sel.addEventListener('change', function () { if (MEM.rect) hint.textContent = MEM.quick ? ' Протяните рамку мышью по снимку — все зёрна внутри станут «' + MEM.quick + '».' : ' Сначала выберите минерал в списке слева.'; });
+    wrap.append(' ', rb, hint); host.parentNode.insertBefore(wrap, host.nextSibling);
+    cRectInit();
+  }
+  // «Общая разметка» рамкой: в режиме «Зёрна» при включённой кнопке «▭ Рамкой» и выбранном минерале
+  function cRectInit() {
+    var cv = $('vcv'); if (!cv || cv._rect) return; cv._rect = true;
+    var box = null, st0 = null;
+    function pt(e) { var rc = cv.getBoundingClientRect(), c = state[V.kind].cnt; return [Math.max(0, Math.min(c.w - 1, Math.floor((e.clientX - rc.left) * c.w / rc.width))), Math.max(0, Math.min(c.h - 1, Math.floor((e.clientY - rc.top) * c.h / rc.height)))]; }
+    cv.addEventListener('pointerdown', function (e) {
+      if (!MEM.rect || !MEM.quick || V.mode !== 'count' || e.button !== 0) return; var st = state[V.kind]; if (!st || !st.cnt) return;
+      e.stopImmediatePropagation(); e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (er) { /* не критично */ }
+      st0 = { x: e.clientX, y: e.clientY, p: pt(e) };
+      box = document.createElement('div'); box.className = 'c-rectsel'; box.style.cssText = 'position:fixed;border:2px dashed #fff;outline:1px solid #000;background:rgba(255,255,255,.12);pointer-events:none;z-index:50;left:' + e.clientX + 'px;top:' + e.clientY + 'px;width:0;height:0';
+      document.body.append(box);
+    }, true);
+    cv.addEventListener('pointermove', function (e) { if (!box) return; e.stopImmediatePropagation(); box.style.left = Math.min(e.clientX, st0.x) + 'px'; box.style.top = Math.min(e.clientY, st0.y) + 'px'; box.style.width = Math.abs(e.clientX - st0.x) + 'px'; box.style.height = Math.abs(e.clientY - st0.y) + 'px'; }, true);
+    cv.addEventListener('pointerup', function (e) {
+      if (!box) return; e.stopImmediatePropagation(); box.remove(); box = null; V.noClick = true; setTimeout(function () { V.noClick = false; }, 0);
+      var st = state[V.kind], c = st && st.cnt; if (!c) return; var p1 = st0.p, p2 = pt(e), x0 = Math.min(p1[0], p2[0]), x1 = Math.max(p1[0], p2[0]), y0 = Math.min(p1[1], p2[1]), y1 = Math.max(p1[1], p2[1]);
+      if (x1 - x0 < 3 || y1 - y0 < 3) return;
+      var hit = {}, ids = []; for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) { var q = c.comp[y * c.w + x]; if (q >= 0) hit[q] = (hit[q] || 0) + 1; }
+      Object.keys(hit).forEach(function (k) { var g = c.grains[+k]; if (!g || g.del) return; if (g.group === 'не руда' && MEM.quick !== 'не руда') return; if (hit[k] >= 0.5 * g.area) ids.push(+k); }); /* зерно — внутри рамки хотя бы наполовину */
+      if (!ids.length) { $('c-qrect-note').textContent = ' В рамке нет рудных зёрен.'; return; }
+      var n = cLabelMany(st, ids, MEM.quick); countRender(st); try { vDraw(performance.now()); } catch (er) { /* вид */ }
+      var hn = $('c-qrect-note'); if (hn) hn.textContent = ' Отмечено рамкой: ' + n + ' зёрен — «' + MEM.quick + '». Ещё рамку — или выключите «▭ Рамкой».';
+    }, true);
   }
   setTimeout(function () { try { cQuickUi(); } catch (e) { /* панель подсчёта ещё не создана */ } var b = $('learn-check-go'); if (b) b.addEventListener('click', cMemCheck);
     var nb = $('learn-nn-go'); if (nb) nb.addEventListener('click', function () { NN.sig = null; nnRetrain('вручную'); });
@@ -5328,12 +5395,14 @@ function analyse(canvas, mergeD) {
         if (!ch) break;
       }
       var dist = Math.sqrt((c0[0] - c1[0]) * (c0[0] - c1[0]) + (c0[1] - c1[1]) * (c0[1] - c1[1]) + (c0[2] - c1[2]) * (c0[2] - c1[2]));
-      if (dist < 2.5) { why(q, { r: 'dist', dist: +dist.toFixed(2), n0: n0, n1: n1, c0: c0.map(function (v) { return +v.toFixed(2); }), c1: c1.map(function (v) { return +v.toFixed(2); }) }); return; }
+      /* две фазы с явной разницей яркости (магнетит ↔ гематит при мартитизации, ×1,7–2): пятнистое срастание с порами — пороги мягче */
+      var brightPair = Math.abs(c1[2] - c0[2]) >= 1.3 && Math.min(n0, n1) >= 0.12 * (n0 + n1);
+      if (dist < (brightPair ? 2.0 : 2.5)) { why(q, { r: 'dist', dist: +dist.toFixed(2), n0: n0, n1: n1, c0: c0.map(function (v) { return +v.toFixed(2); }), c1: c1.map(function (v) { return +v.toFixed(2); }) }); return; }
       // внутренний разброс вдоль линии центров
       var dx = [(c1[0] - c0[0]) / dist, (c1[1] - c0[1]) / dist, (c1[2] - c0[2]) / dist], s0 = 0, s1 = 0, q0 = 0, q1 = 0;
       use.forEach(function (k) { var p = U[k] * dx[0] + Vv[k] * dx[1] + Yl[k] * dx[2]; if (lab[k]) { s1 += p; q1 += p * p; } else { s0 += p; q0 += p * p; } });
       var sd0 = Math.sqrt(Math.max(0, q0 / n0 - (s0 / n0) * (s0 / n0))), sd1 = Math.sqrt(Math.max(0, q1 / n1 - (s1 / n1) * (s1 / n1)));
-      if (dist < (dist >= 5 ? 1.6 : 2.2) * (sd0 + sd1)) { why(q, { r: 'sep', dist: +dist.toFixed(2), sd: +(sd0 + sd1).toFixed(2) }); return; }
+      if (dist < (dist >= 5 ? 1.6 : brightPair ? 1.15 : 2.2) * (sd0 + sd1)) { why(q, { r: 'sep', dist: +dist.toFixed(2), sd: +(sd0 + sd1).toFixed(2) }); return; }
       // все пиксели (и тёмный край) — к ближайшему центру
       var cnt = [0, 0];
       for (j = 0; j < m; j++) { var a0 = (U[j] - c0[0]) * (U[j] - c0[0]) + (Vv[j] - c0[1]) * (Vv[j] - c0[1]), a1 = (U[j] - c1[0]) * (U[j] - c1[0]) + (Vv[j] - c1[1]) * (Vv[j] - c1[1]); if (Yv[j] >= yCut) { a0 += (Yl[j] - c0[2]) * (Yl[j] - c0[2]); a1 += (Yl[j] - c1[2]) * (Yl[j] - c1[2]); } lab[j] = a1 < a0 ? 1 : 0; cnt[lab[j]]++; }
@@ -5341,7 +5410,7 @@ function analyse(canvas, mergeD) {
       // пространственная сплошность: у пикселя чаще всего соседи той же фазы (иначе это шум/царапины, а не срастание)
       var pos = {}; for (j = 0; j < m; j++) pos[P[j]] = j;
       var same = 0, tot = 0; for (j = 0; j < m; j++) { var p0 = P[j], nb = [p0 + 1, p0 - 1, p0 + w, p0 - w]; for (var t = 0; t < 4; t++) { var jj = pos[nb[t]]; if (jj === undefined) continue; tot++; if (lab[jj] === lab[j]) same++; } }
-      if (!tot || same / tot < 0.8) { why(q, { r: 'coh', coh: +(same / tot).toFixed(2), dist: +dist.toFixed(2) }); return; }
+      if (!tot || same / tot < (brightPair ? 0.7 : 0.8)) { why(q, { r: 'coh', coh: +(same / tot).toFixed(2), dist: +dist.toFixed(2) }); return; }
       // меньшая фаза — новый обломок
       var minor = cnt[1] <= cnt[0] ? 1 : 0, nid = F.length, part = [[], []];
       for (j = 0; j < m; j++) part[lab[j] === minor ? 1 : 0].push(P[j]);
@@ -5372,7 +5441,7 @@ function analyse(canvas, mergeD) {
       sx += x; sy += y; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; Ys[j] = Y; sY += Y; sY2 += Y * Y; if (D[o] >= 250 || D[o + 1] >= 250 || D[o + 2] >= 250) sat++;
     }
     var srt = Array.prototype.slice.call(Ys).sort(function (a, b) { return a - b; }), cut = srt[Math.floor(m / 2)], lr = 0, lg = 0, lb = 0, cn = 0;
-    for (j = 0; j < m; j++) if (Ys[j] >= cut) { var o2 = P[j] * 4; lr += PH_LIN[D[o2]]; lg += PH_LIN[D[o2 + 1]]; lb += PH_LIN[D[o2 + 2]]; cn++; }
+    for (j = 0; j < m; j++) if (Ys[j] >= cut) { var o2 = P[j] * 4; if (arArrowish(D, o2, 0.8)) continue; /* надпись/стрелка цветом поверх зерна — не цвет минерала */ lr += PH_LIN[D[o2]]; lg += PH_LIN[D[o2 + 1]]; lb += PH_LIN[D[o2 + 2]]; cn++; }
     var mY = sY / m, Lstar = mY > 0.008856 ? 116 * Math.cbrt(mY) - 16 : 903.3 * mY;
     var f = Object.assign({}, f0, { id: id, area: m, sx: sx, sy: sy, x0: x0, y0: y0, x1: x1, y1: y1, cx: sx / m, cy: sy / m, lr: lr, lg: lg, lb: lb, cn: cn, sY: sY, sY2: sY2, nY: m, sat: sat,
       L: Lstar, Lt: Lstar, cut: Lstar / 2, dpx: (f0.dpx || Math.sqrt(f0.area)) * Math.sqrt(m / Math.max(1, f0.area)), raw: undefined, f: undefined, user: undefined, del: false });
@@ -5956,6 +6025,39 @@ function analyse(canvas, mergeD) {
     });
   }
   window.anshlifAr = async function () { var st = state[V.kind], S = await arSrc(st); return arScan(st, S).map(function (it) { return { m: it.read.m, wd: it.read.wd, s: +it.read.s.toFixed(3), conf: +it.read.conf.toFixed(2), box: [it.box.x0, it.box.y0, it.box.x1, it.box.y1], hits: it.hits.map(function (h) { return h.at; }), near: !!it.near, tips: it.tips.map(function (t) { return [t.x, t.y, t.d]; }), s: st.cnt.w, sw: S.width, w: st.cnt.w }; }); }; /* для проверки */
+  // Подпись линейки масштаба («1000 мкм», «100 µm», «1 мм»): зелёный текст над/под линейкой — сравнение с нарисованными вариантами
+  var SC_TPL = null;
+  function cScaleRead(src, bar) {
+    try {
+      if (!bar) return 0;
+      var w = src.width, h = src.height, bh = Math.max(14, Math.round(h * 0.07)), xa = Math.max(0, bar.x0 - Math.round((bar.x1 - bar.x0) * 0.3)), xb = Math.min(w - 1, bar.x1 + Math.round((bar.x1 - bar.x0) * 0.3)), best = null;
+      [[bar.y - bh, bar.y - 2], [bar.y + 4, bar.y + bh]].forEach(function (yr) {
+        var ya = Math.max(0, yr[0]), yb = Math.min(h - 1, yr[1]); if (yb - ya < 6) return;
+        var ww = xb - xa + 1, hh = yb - ya + 1, d = src.getContext('2d', { willReadFrequently: true }).getImageData(xa, ya, ww, hh).data, M = new Uint8Array(ww * hh);
+        for (var i = 0; i < ww * hh; i++) { var R = d[i * 4], G = d[i * 4 + 1], B = d[i * 4 + 2]; M[i] = G >= 100 && G - R >= 35 && G - B >= 35 ? 1 : 0; }
+        var T = arCropMask(M, ww, hh); if (!T || T.h < 6 || T.w < T.h) return;
+        var N = arNorm(T.m, T.w, T.h);
+        if (!SC_TPL) { SC_TPL = []; var cv = document.createElement('canvas'), x = cv.getContext('2d', { willReadFrequently: true }); cv.width = 700; cv.height = 90;
+          [1, 2, 5, 10, 20, 25, 30, 40, 50, 100, 150, 200, 250, 300, 400, 500, 1000, 2000, 5000].forEach(function (v) {
+            var L = [v + ' мкм', v + ' µm', v + ' um', v + 'мкм', v + ' μm'].concat(v >= 1000 ? [(v / 1000) + ' мм', (v / 1000) + ' mm'] : v === 500 ? ['0.5 мм', '0,5 мм', '0.5 mm'] : []);
+            L.forEach(function (wd) { AR_FONTS.forEach(function (f) { x.clearRect(0, 0, cv.width, cv.height); x.fillStyle = '#000'; x.font = '56px ' + f; x.textBaseline = 'middle'; x.fillText(wd, 10, 45);
+              var dd = x.getImageData(0, 0, cv.width, cv.height).data, MM = new Uint8Array(cv.width * cv.height); for (var k = 0; k < MM.length; k++) MM[k] = dd[k * 4 + 3] > 110 ? 1 : 0;
+              var c = arCropMask(MM, cv.width, cv.height); if (c) { var nn = arNorm(c.m, c.w, c.h); SC_TPL.push({ v: v, W: nn.W, a: nn.a }); } }); });
+          }); }
+        var byV = {}; SC_TPL.forEach(function (P) { var dd2 = arDist(N, P); if (byV[P.v] == null || dd2 < byV[P.v]) byV[P.v] = dd2; });
+        var L = Object.keys(byV).map(function (k) { return { v: +k, s: byV[k] }; }).sort(function (p1, p2) { return p1.s - p2.s; });
+        if (L.length && (!best || L[0].s < best.s)) best = { s: L[0].s, v: L[0].v, s2: L[1] ? L[1].s : 9, v2: L[1] ? L[1].v : 0 };
+      });
+      window.__scRead = best; return best && best.s < 0.45 && best.s2 - best.s >= 0.03 ? best.v : 0; /* уверенно и без соперника */
+    } catch (e) { return 0; }
+  }
+  function cBarUm(src, bar) { // длина линейки: введена вручную — она; иначе прочитана с подписи; иначе поле (100)
+    var inp = $('c-bar'); if (!inp) return 100;
+    if (inp.getAttribute('data-user') === '1') return parseFloat(inp.value);
+    var v = cScaleRead(src, bar); if (v > 0) { inp.value = v; inp.setAttribute('data-read', '1'); } else if (inp.getAttribute('data-read') === '1') { inp.value = 100; inp.removeAttribute('data-read'); } /* прочитанное с прошлого снимка не переносится */
+    return parseFloat(inp.value);
+  }
+  setTimeout(function () { var inp = $('c-bar'); if (inp) inp.addEventListener('input', function () { inp.setAttribute('data-user', inp.value ? '1' : '0'); }); }, 0);
   // ===== ANNOREAD-END =====
 
 
