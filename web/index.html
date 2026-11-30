@@ -1404,7 +1404,7 @@ function analyse(canvas, mergeD) {
     if (!el) { el = document.createElement('div'); el.id = 'c-learn-note'; el.setAttribute('role', 'status'); el.style.cssText = 'position:fixed;left:50%;bottom:22px;transform:translateX(-50%);max-width:620px;padding:10px 16px;border-radius:12px;background:#2b2116;color:#ffe2a8;border:1px solid #c9973f;font-size:13.5px;line-height:1.4;box-shadow:0 10px 30px rgba(0,0,0,.35);z-index:9998'; document.body.append(el); }
     el.textContent = t; el.hidden = false; clearTimeout(el._t); el._t = setTimeout(function () { el.hidden = true; }, 7000);
   }
-  function cLabelGrain(st, q, m, at) { // метка зерна подсчёта из любого режима — в общую базу эталонов; at = [x, y] точки щелчка (в пикселях подсчёта)
+  function cLabelGrain(st, q, m, at, src) { // метка зерна подсчёта из любого режима — в общую базу эталонов; at = [x, y] точки щелчка (в пикселях подсчёта)
     var c = st.cnt, g = c && c.grains[q]; if (!g || C_MINS.indexOf(m) < 0) return;
     var before = cGroupsSnap(c);
     var key = c.imgKey || 'img', m0 = g.members[0];
@@ -1414,7 +1414,7 @@ function analyse(canvas, mergeD) {
     g.members.forEach(function (fi) { c.frags[fi].user = m; (c.frags[fi].phaseOf || []).forEach(function (q) { if (c.frags[q]) c.frags[q].user = m; }); });
     CREFS = CREFS.filter(function (x) { return !(x.img === key && g.members.indexOf(cFi(x)) >= 0); });
     var pt = at ? [(at[0] + 0.5) / c.w, (at[1] + 0.5) / c.h] : cFragPoint(c, m0); // доли ширины/высоты снимка
-    if (g.f) CREFS.push({ ex: { cv: +((g.raw && g.raw.cv) || 0).toFixed(3), sat: +((g.raw && g.raw.sat) || 0).toFixed(3), dpx: Math.round(g.dpx || 0), el: g.fmax ? +(g.fmax / Math.max(1, g.fmin)).toFixed(2) : undefined, an: g.an != null && isFinite(g.an) ? +g.an.toFixed(3) : undefined }, m: m, b: +g.f.b.toFixed(4), rg: +g.f.rg.toFixed(4), bg: +g.f.bg.toFixed(4), img: key, k2: cKey2(c), fid: m0, px: pt ? pt[0] : undefined, py: pt ? pt[1] : undefined, set: CSET || 'Общий', t: Date.now(), pred: old ? old.pred : g.auto, pc: old ? old.pc : +(g.autoConf || 0).toFixed(2) });
+    if (g.f) CREFS.push({ ex: { cv: +((g.raw && g.raw.cv) || 0).toFixed(3), sat: +((g.raw && g.raw.sat) || 0).toFixed(3), dpx: Math.round(g.dpx || 0), el: g.fmax ? +(g.fmax / Math.max(1, g.fmin)).toFixed(2) : undefined, an: g.an != null && isFinite(g.an) ? +g.an.toFixed(3) : undefined }, m: m, b: +g.f.b.toFixed(4), rg: +g.f.rg.toFixed(4), bg: +g.f.bg.toFixed(4), img: key, k2: cKey2(c), fid: m0, px: pt ? pt[0] : undefined, py: pt ? pt[1] : undefined, set: CSET || 'Общий', t: Date.now(), pred: old ? old.pred : g.auto, pc: old ? old.pc : +(g.autoConf || 0).toFixed(2), src: src || (old && old.src) || undefined });
     cRefsSave(); countFinish(c);
     var gN = c.grains.filter(function (z) { return z.members.indexOf(m0) >= 0; })[0]; if (gN) { cMemAttach(c, gN, m); cRefsSave(); }
     cLearnNote(c, m, before);
@@ -1844,7 +1844,7 @@ function analyse(canvas, mergeD) {
       ctx.drawImage(V.selEdge.c, V.selEdge.x, V.selEdge.y);
       ctx.globalAlpha = 1;
       var el1 = t - V.t0;
-      if (!reduceMotion && el1 < 900) {
+      if (!reduceMotion && el1 >= 0 && el1 < 900) {
         var k = el1 / 900, rad = (Math.max(g.x1 - g.x0, g.y1 - g.y0) * 0.5 + 12) * (0.4 + k * 1.4);
         ctx.strokeStyle = 'rgba(255,216,77,' + (1 - k).toFixed(3) + ')';
         ctx.lineWidth = 3;
@@ -2624,6 +2624,7 @@ function analyse(canvas, mergeD) {
   var CREF_KEY = 'anshlif_refs_v1';
   function cRefsLoad() { try { var a = JSON.parse(localStorage.getItem(CREF_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
   var CREFS = cRefsLoad();
+  var MEMK = (function () { try { var v = parseFloat(localStorage.getItem('anshlif_memk')); return v >= 1 && v <= 3 ? v : 1.5; } catch (e) { return 1.5; } })(); // «Сила памяти»: во сколько раз метки минералога весомее (×1 — как раньше)
   function cRefsLocal() { try { localStorage.setItem(CREF_KEY, JSON.stringify(CREFS)); } catch (e) { /* без памяти: метки живут до перезагрузки */ } }
   function cRefsSave() { cRefsLocal(); cRefsUi(); cRefsSync(); try { cHistUi(); } catch (e) { /* раздел ещё не создан */ } try { nnSoon(); } catch (e2) { /* нейросеть */ } }
   // ---- Общая база эталонов (db артефакта): метки видны на любом компьютере и всем коллегам ----
@@ -2638,7 +2639,7 @@ function analyse(canvas, mergeD) {
     var now = {};
     CREFS.forEach(function (x) {
       var id = cRefId(x); now[id] = 1; var cur = REFDB.rows[id];
-      if (cur && cur.m === x.m && cur.b === x.b && cur.pred === x.pred && cur.px === x.px && cur.fid === x.fid && (cur.set || '') === (x.set || '') && String(cur.tx || '') === String(x.tx || '')) { x.synced = true; return; }
+      if (cur && cur.m === x.m && cur.b === x.b && cur.pred === x.pred && cur.px === x.px && cur.fid === x.fid && (cur.set || '') === (x.set || '') && String(cur.tx || '') === String(x.tx || '') && (cur.src || '') === (x.src || '')) { x.synced = true; return; }
       if (REFDB.pend[id] === 'set') return;
       REFDB.pend[id] = 'set';
       var doc = { m: x.m, b: x.b, rg: x.rg, bg: x.bg, img: String(x.img).slice(0, 200), fid: x.fid, t: x.t || Date.now() };
@@ -2646,6 +2647,7 @@ function analyse(canvas, mergeD) {
       if (typeof x.px === 'number') { doc.px = x.px; doc.py = x.py; }
       if (x.k2) doc.k2 = String(x.k2).slice(0, 80);
       if (x.set) doc.set = String(x.set).slice(0, 60);
+      if (x.src === 'g') doc.src = 'g';
       if (x.ex) doc.ex = { cv: x.ex.cv, sat: x.ex.sat, dpx: x.ex.dpx, el: x.ex.el, an: x.ex.an };
       if (x.tx && x.tx.length === 3 && x.tx.every(isFinite)) doc.tx = x.tx.map(Number);
       REFDB.api.collection('refs').doc(id).set(doc)
@@ -2662,7 +2664,7 @@ function analyse(canvas, mergeD) {
   var refTimer = 0;
   function cRefsFromDb(snap) {
     var rows = {}, next = [];
-    snap.docs.forEach(function (d) { var o = d.data(); if (cRefOk(o)) { rows[d.id] = o; next.push({ ex: o.ex && typeof o.ex === 'object' ? o.ex : undefined, tx: Array.isArray(o.tx) && o.tx.length === 3 && o.tx.every(isFinite) ? o.tx.map(Number) : undefined, k2: o.k2 ? String(o.k2) : undefined, px: typeof o.px === 'number' ? o.px : undefined, py: typeof o.py === 'number' ? o.py : undefined, set: o.set ? String(o.set) : undefined, m: o.m, b: o.b, rg: o.rg, bg: o.bg, img: String(o.img || ''), fid: o.fid, t: o.t, pred: C_MINS.indexOf(o.pred) >= 0 ? o.pred : undefined, pc: o.pc, synced: true }); } });
+    snap.docs.forEach(function (d) { var o = d.data(); if (cRefOk(o)) { rows[d.id] = o; next.push({ src: o.src === 'g' ? 'g' : undefined, ex: o.ex && typeof o.ex === 'object' ? o.ex : undefined, tx: Array.isArray(o.tx) && o.tx.length === 3 && o.tx.every(isFinite) ? o.tx.map(Number) : undefined, k2: o.k2 ? String(o.k2) : undefined, px: typeof o.px === 'number' ? o.px : undefined, py: typeof o.py === 'number' ? o.py : undefined, set: o.set ? String(o.set) : undefined, m: o.m, b: o.b, rg: o.rg, bg: o.bg, img: String(o.img || ''), fid: o.fid, t: o.t, pred: C_MINS.indexOf(o.pred) >= 0 ? o.pred : undefined, pc: o.pc, synced: true }); } });
     var locById = {}; CREFS.forEach(function (x) { locById[cRefId(x)] = x; });
     next.forEach(function (y) { var l = locById[cRefId(y)]; if (l && l.tx && !y.tx) y.tx = l.tx; }); // текстура дописана локально, а база ещё не обновилась
     CREFS.forEach(function (x) { var id = cRefId(x); if (rows[id]) return; if (x.synced) return; /* удалено в общей базе */ next.push(x); });
@@ -2810,9 +2812,9 @@ function analyse(canvas, mergeD) {
     var dark = Math.exp(f.b) < 0.07; // не руда: порода, поры (сфалерит на BX51 тёмный, L ≈ 21, но B ≈ 0,2 — руда)
     // Метки пользователя — «память» программы: добавляются к эталону минерала с весом, НЕ зависящим от типа руды,
     // поэтому исправление «это сфалерит» работает и там, где сфалерит по умолчанию редок.
-    var uBy = {}, uMin = 1e9;
+    var uBy = {}, uMin = 1e9, PARTS = {};
     cRefsActive().forEach(function (x) { (uBy[x.m] = uBy[x.m] || []).push(x); }); // только выбранный набор эталонов
-    function uLik(list, sB, bright) { var L = 0; (list || []).forEach(function (x) { var corr = x.pred && x.pred !== x.m && CM_BY[x.pred], wx = (x.img === r.imgKey ? 1 : corr ? 0.75 : 0.5) * (corr ? 1.5 : 1); /* исправление ошибки программы весит в 1,5 раза больше подтверждения; */ /* метка с другого снимка (иная экспозиция, освещение) — слабее: решают совпадение цвета и текстуры и число таких меток */ var du = lik(null, sB, x.b, x.rg, x.bg, bright) + cTxD2(g.tx, x.tx); /* + текстура: царапины, ямки, пластинчатость */ if (du < uMin) uMin = du; L += wx * Math.exp(-du / 2); }); return L; }
+    function uLik(list, sB, bright) { var L = 0; (list || []).forEach(function (x) { var corr = x.pred && x.pred !== x.m && CM_BY[x.pred], wx = (x.img === r.imgKey ? 1 : corr ? 0.75 : 0.5) * (corr ? 1.5 : 1) * MEMK * (x.src === 'g' ? 1.5 : 1); /* «Сила памяти» и метка, поставленная вручную в карточке зерна («Зёрна»), — сильнее; */ /* исправление ошибки программы весит в 1,5 раза больше подтверждения; */ /* метка с другого снимка (иная экспозиция, освещение) — слабее: решают совпадение цвета и текстуры и число таких меток */ var du = lik(null, sB, x.b, x.rg, x.bg, bright) + cTxD2(g.tx, x.tx); /* + текстура: царапины, ямки, пластинчатость */ if (du < uMin) uMin = du; L += wx * Math.exp(-du / 2); }); return L; }
     // «Ваш эталон» минерала: среднее и разброс всех ваших меток этого минерала. Ширина — как у эталона библиотеки плюс разброс меток,
     // поэтому одна-две метки переносятся и на другие снимки (иная экспозиция, освещение), а не только на точно такие же зёрна.
     function uMean(list, m) {
@@ -2826,7 +2828,7 @@ function analyse(canvas, mergeD) {
       var mm = Object.create(m); mm.sc = (m.sc || 1) * k; mm._u = true;
       var d2 = lik(mm, m.k === 'халькопирит' && f.b < mb ? sB * 2.5 : sB, mb, mr, mg, m.B >= 1.3); if (d2 < uMin) uMin = d2;
       var nImg = {}; list.forEach(function (x) { nImg[x.img] = 1; }); nImg = Object.keys(nImg).length;
-      return Math.min(n, 5) * 0.06 * (1 + 0.5 * Math.min(nImg - 1, 3)) * Math.exp(-d2 / 2); // метки с нескольких снимков — устойчивый признак, вес до 2,5 раза больше; как «встречаемость» минерала в ваших рудах: 1 метка ≈ редкий минерал, 5 и больше ≈ обычный
+      var nG = list.filter(function (x) { return x.src === 'g'; }).length; return MEMK * (1 + 0.5 * nG / n) * Math.min(n, 5) * 0.06 * (1 + 0.5 * Math.min(nImg - 1, 3)) * Math.exp(-d2 / 2); // метки с нескольких снимков — устойчивый признак, вес до 2,5 раза больше; как «встречаемость» минерала в ваших рудах: 1 метка ≈ редкий минерал, 5 и больше ≈ обычный
     }
     CM.forEach(function (m) {
       var p = pri[m.k] || 0, U = uBy[m.k]; if (!p && !U) return;
@@ -2834,7 +2836,8 @@ function analyse(canvas, mergeD) {
       // халькопирит бывает темнее эталона: мелкие и нерезкие зёрна, зёрна под плёнкой/ниже поверхности — потемневший халькопирит, а не борнит
       var sBm = m.k === 'халькопирит' && f.b < m.lB ? m.sB * 2.5 : m.sB;
       var d2 = lik(m, sBm, m.lB, m.lRG, m.lBG, m.B >= 1.3); if (d2 < minD) minD = d2;
-      out.push({ k: m.k, p: p * Math.exp(-d2 / 2) * (dark ? 0.05 : 1) + (U ? (small || sat ? 0.3 : 1) * (2 * uLik(U, m.sB * 0.7, m.B >= 1.3) + uMean(U, m)) : 0) }); // мелкие (< 10 px) и пересвеченные зёрна: цвет ненадёжен — метка влияет слабее
+      var pL = p * Math.exp(-d2 / 2) * (dark ? 0.05 : 1), pU = U ? (small || sat ? 0.3 : 1) * (2 * uLik(U, m.sB * 0.7, m.B >= 1.3) + uMean(U, m)) : 0; PARTS[m.k] = [pL, pU];
+      out.push({ k: m.k, p: pL + pU }); // мелкие (< 10 px) и пересвеченные зёрна: цвет ненадёжен — метка влияет слабее
     });
     out.push({ k: 'не руда', p: (dark ? 1 : 0) + 2 * uLik(uBy['не руда'], 0.3, false) });
     // «Память ошибок»: где программа ошиблась и минералог исправил (было X → стало Y), у похожих зёрен (цвет и текстура)
@@ -2842,7 +2845,7 @@ function analyse(canvas, mergeD) {
     var NEG = cRefsActive().filter(function (x) { return x.pred && x.pred !== x.m && CM_BY[x.pred]; });
     if (NEG.length) out.forEach(function (o) {
       var mk = CM_BY[o.k]; if (!mk) return; var fct = 1;
-      NEG.forEach(function (x) { if (x.pred !== o.k) return; var d = lik(null, mk.sB * 0.7, x.b, x.rg, x.bg, mk.B >= 1.3) + cTxD2(g.tx, x.tx), w = (x.img === r.imgKey ? 0.85 : 0.6) * (small || sat ? 0.5 : 1); fct *= 1 - w * Math.exp(-d / 2); });
+      NEG.forEach(function (x) { if (x.pred !== o.k) return; var d = lik(null, mk.sB * 0.7, x.b, x.rg, x.bg, mk.B >= 1.3) + cTxD2(g.tx, x.tx), w = (x.img === r.imgKey ? 0.85 : 0.6) * (small || sat ? 0.5 : 1); w = Math.min(0.97, 1 - Math.pow(1 - w, MEMK * (x.src === 'g' ? 1.3 : 1))); /* сила памяти усиливает и «память ошибок» */ fct *= 1 - w * Math.exp(-d / 2); });
       o.p *= fct;
     });
     out.forEach(function (o) { tot += o.p; });
@@ -2850,6 +2853,11 @@ function analyse(canvas, mergeD) {
     out.forEach(function (o) { o.p /= tot; });
     out.sort(function (p, q) { return q.p - p.p; });
     try { out = nnMix(out, g, r); } catch (eN) { /* нейросеть — второе мнение */ }
+    try { /* откуда решение для первого минерала: библиотека / ваши метки / нейросеть (доли) */
+      var pp = PARTS[out[0].k], sN = out._nn || 0, sO = 1 - sN;
+      if (pp && pp[0] + pp[1] > 0) out.src = { lib: sO * pp[0] / (pp[0] + pp[1]), lab: sO * pp[1] / (pp[0] + pp[1]), nn: sN };
+      else if (out[0].k === 'не руда') out.src = dark ? { lib: sO, lab: 0, nn: sN } : { lib: 0, lab: sO, nn: sN };
+    } catch (eS) { /* не обязательно */ }
     if (out[0].k !== 'не руда' && minD > 30 && uMin > 9) out[0].p = Math.min(out[0].p, 0.35); // ни один эталон не подходит (> 5σ)
     return out;
   }
@@ -3030,7 +3038,7 @@ function analyse(canvas, mergeD) {
       if (r.xplOn) { var sx = 0, sa = 0; g.members.forEach(function (m) { var f = F[m]; if (f.xr) { sx += Math.log(f.xr) * f.area; sa += f.area; } }); g.an = sa ? sx / sa - r.xplRef : null; } else g.an = null;
       var sc = cScore(g, r); g.cand = sc.slice(0, 3);
       if (cAnno(g, r)) { sc = [{ k: 'не руда', p: 1 }]; g.cand = sc; g.anno = true; } else g.anno = false;
-      g.auto = sc[0].k; g.conf = sc[0].p; g.autoConf = sc[0].p;
+      g.auto = sc[0].k; g.conf = sc[0].p; g.autoConf = sc[0].p; g.src = sc.src || null;
       g.group = g.user || g.auto; if (g.user) g.conf = 1;
     });
   }
@@ -3296,7 +3304,7 @@ function analyse(canvas, mergeD) {
     if (mf >= 0 && id >= 0 && id !== mf && c.grains[mf]) { cForceMerge(st, mf, id); return; }
     if (C.mergeFrom >= 0) C.mergeFrom = -1;
     C.lastXY = id >= 0 && c.comp[y * W + x] === id ? [x, y, id] : null;
-    if (MEM.quick && id >= 0 && !e.shiftKey) { cLabelGrain(st, id, MEM.quick, c.comp[y * W + x] === id ? [x, y] : null); countRender(st); var gq = st.cnt.grains.filter(function (z) { return z.user === MEM.quick; }); try { if (oreOn) vOreSummary(); } catch (eQ) { /* нет панели */ } return; } // быстрая разметка
+    if (MEM.quick && id >= 0 && !e.shiftKey) { cLabelGrain(st, id, MEM.quick, c.comp[y * W + x] === id ? [x, y] : null, 'g'); countRender(st); var gq = st.cnt.grains.filter(function (z) { return z.user === MEM.quick; }); try { if (oreOn) vOreSummary(); } catch (eQ) { /* нет панели */ } return; } // быстрая разметка
     countPick(st, id);
   }
   // ---- Ручная склейка: кнопка «Склеить с…» или Shift + щелчок по соседнему зерну ----
@@ -3352,6 +3360,7 @@ function analyse(canvas, mergeD) {
     $('vstats').innerHTML = '<p class="note" style="border-left:3px solid #fff;padding-left:.5em">Выделены все зёрна этого минерала: <b>' + xe(g.group) + '</b> — ' + gn + ' шт., ' + (ta ? (100 * ga / ta).toFixed(1) : 0) + '% площади руды (тонкая рамка — остальные, толстая — выбранное).</p>' +
       '<p><b>Зерно №' + (id + 1) + '</b> — ' + xe(g.group) + (g.user ? ' (ваша метка)' : ' (вероятность ' + Math.round((g.conf || 0) * 100) + '%)') + '</p>' +
       (cand && !g.user ? '<p class="note">Варианты программы: ' + cand + '</p>' : '') +
+      (g.src && !g.user ? '<p class="note">Откуда решение: библиотека эталонов ' + Math.round(g.src.lib * 100) + '% · ваши метки ' + Math.round(g.src.lab * 100) + '% · нейросеть ' + Math.round(g.src.nn * 100) + '%.</p>' : '') +
       (g.user ? '<p class="note">Исходное определение программы: <b>' + xe(g.auto || '—') + '</b> (' + Math.round((g.autoConf || 0) * 100) + '%) → исправлено вами на <b>' + xe(g.user) + '</b>. История — в разделе «Обучение программы».</p>' : '') +
       '<p class="note">Диаметр (экв.): ' + (g.dum ? fmtLen(g.dum) : g.dpx.toFixed(1) + ' px') +
       '<br>Площадь: ' + (c.upx ? fmtArea(g.area * c.upx * c.upx) : g.area + ' px²') + '<br>Длина (макс. Ферет): ' + (c.upx ? fmtLen(g.fmax * c.upx) : g.fmax.toFixed(1) + ' px') + '<br>Ширина (мин. Ферет): ' + (c.upx ? fmtLen(g.fmin * c.upx) : g.fmin.toFixed(1) + ' px') +
@@ -3380,7 +3389,7 @@ function analyse(canvas, mergeD) {
       g.members.forEach(function (fi) { c.frags[fi].user = m; (c.frags[fi].phaseOf || []).forEach(function (q) { if (c.frags[q]) c.frags[q].user = m; }); });
       CREFS = CREFS.filter(function (x) { return !(x.img === key && g.members.indexOf(cFi(x)) >= 0); });
       var pt = at ? [(at[0] + 0.5) / c.w, (at[1] + 0.5) / c.h] : cFragPoint(c, m0); // доли ширины/высоты снимка
-      if (g.f) CREFS.push({ ex: { cv: +((g.raw && g.raw.cv) || 0).toFixed(3), sat: +((g.raw && g.raw.sat) || 0).toFixed(3), dpx: Math.round(g.dpx || 0), el: g.fmax ? +(g.fmax / Math.max(1, g.fmin)).toFixed(2) : undefined, an: g.an != null && isFinite(g.an) ? +g.an.toFixed(3) : undefined }, m: m, b: +g.f.b.toFixed(4), rg: +g.f.rg.toFixed(4), bg: +g.f.bg.toFixed(4), img: key, k2: cKey2(c), fid: m0, px: pt ? pt[0] : undefined, py: pt ? pt[1] : undefined, set: CSET || 'Общий', t: Date.now(), pred: prevPred || g.auto, pc: prevPred ? prevPc : +(g.autoConf || 0).toFixed(2) });
+      if (g.f) CREFS.push({ ex: { cv: +((g.raw && g.raw.cv) || 0).toFixed(3), sat: +((g.raw && g.raw.sat) || 0).toFixed(3), dpx: Math.round(g.dpx || 0), el: g.fmax ? +(g.fmax / Math.max(1, g.fmin)).toFixed(2) : undefined, an: g.an != null && isFinite(g.an) ? +g.an.toFixed(3) : undefined }, m: m, b: +g.f.b.toFixed(4), rg: +g.f.rg.toFixed(4), bg: +g.f.bg.toFixed(4), img: key, k2: cKey2(c), fid: m0, px: pt ? pt[0] : undefined, py: pt ? pt[1] : undefined, set: CSET || 'Общий', t: Date.now(), pred: prevPred || g.auto, pc: prevPred ? prevPc : +(g.autoConf || 0).toFixed(2), src: 'g' }); /* метка из карточки зерна — осознанный выбор минералога, весит больше */
       cRefsSave(); regrab(m0, true);
       try { var cN = state[V.kind].cnt || c, gN = cN.grains.filter(function (z) { return z.members.indexOf(m0) >= 0; })[0]; if (gN) { cMemAttach(cN, gN, m); cRefsSave(); } cLearnNote(cN, m, before); } catch (eN) { /* подсказка не обязательна */ }
     }
@@ -4767,9 +4776,10 @@ function analyse(canvas, mergeD) {
       '<li><b>Съёмка.</b> Одинаковые настройки камеры и баланс белого; фокус по зёрнам; пересвет не больше 10 % площади руды (блок «Качество снимка»); освещение по Кёлеру; масштабная линейка в кадре. Снимок показывается как есть; кнопка ☀ под снимком делает тёмный снимок ярче только для просмотра.</li>' +
       '<li><b>Метка на срастании.</b> Если программа разделила зерно на две фазы (например, борнит и халькопирит), а вы считаете зерно одним минералом — отметьте его: обе фазы получат вашу метку и снова станут одним зерном.</li>' +
       '<li><b>Проба — несколько полей.</b> Снимайте 5–10 полей по всей площади аншлифа и добавляйте в отчёт с одинаковым названием пробы — программа покажет погрешность и сколько полей ещё нужно.</li>' +
+      '<li><b>Сила памяти.</b> Самые весомые метки — поставленные в карточке зерна (режим «Зёрна»). Если программа медленно перенимает ваши решения — выберите «×2» или «×3» в разделе «Обучение программы»; если одна метка «перекрашивает» слишком много зёрен — «×1». В карточке зерна видно, откуда решение: библиотека, ваши метки или нейросеть.</li>' +
       '<li><b>Резервная копия памяти.</b> «Экспорт» сохраняет метки с фото в файл — его можно перенести на другой компьютер или передать коллеге («Импорт»). Папку data рядом с программой тоже копируйте при переезде.</li>' +
       '</ol></details>' +
-      '<div id="learn-body"><div id="learn-stat"></div><h3>Нейросеть</h3><p class="note" id="learn-nn">Нейросеть ещё не обучена.</p><p class="note">Второе мнение к определению по библиотеке и меткам: многослойная сеть учитывает сразу цвет, текстуру, размер, форму и анизотропию. Основа — эталоны библиотеки, затем — ваши метки (исправления весомее). Переобучается сама после новых меток; её вклад в решение растёт, если на ваших метках она точнее.</p><div class="seg"><button type="button" id="learn-nn-go">Переобучить сейчас</button></div><h3>Проверка памяти</h3><p class="note">Каждая метка по очереди скрывается, и программа определяет это зерно по остальным меткам и библиотеке. Так видно, что она уже знает сама, где путается и какие метки противоречат друг другу.</p><div class="seg"><button type="button" id="learn-check-go">Проверить память</button></div><div id="learn-check"></div><h3>Фото эталонов (память программы)</h3><div id="learn-gal"></div><h3>История исправлений</h3><div id="learn-hist"></div><h3>Сохранить исправления в библиотеку</h3><div id="learn-lib"></div></div>';
+      '<div id="learn-body"><div id="learn-stat"></div><h3>Сила памяти</h3><p class="note">Насколько ваши метки весомее библиотеки эталонов. Метка, поставленная вручную в карточке зерна (режим «Зёрна»: кнопки 1–4, «Отметить», быстрая разметка), весит ещё в 1,5 раза больше; исправление ошибки программы — в 1,5 раза больше подтверждения. Сильнее — программа быстрее перенимает ваши решения, но и одна ошибочная метка влияет сильнее.</p><div class="seg" id="learn-memk"><button type="button" data-k="1">×1 обычная</button><button type="button" data-k="1.5">×1,5 усиленная</button><button type="button" data-k="2">×2 сильная</button><button type="button" data-k="3">×3 максимальная</button></div><h3>Нейросеть</h3><p class="note" id="learn-nn">Нейросеть ещё не обучена.</p><p class="note">Второе мнение к определению по библиотеке и меткам: многослойная сеть учитывает сразу цвет, текстуру, размер, форму и анизотропию. Основа — эталоны библиотеки, затем — ваши метки (исправления весомее). Переобучается сама после новых меток; её вклад в решение растёт, если на ваших метках она точнее.</p><div class="seg"><button type="button" id="learn-nn-go">Переобучить сейчас</button></div><h3>Проверка памяти</h3><p class="note">Каждая метка по очереди скрывается, и программа определяет это зерно по остальным меткам и библиотеке. Так видно, что она уже знает сама, где путается и какие метки противоречат друг другу.</p><div class="seg"><button type="button" id="learn-check-go">Проверить память</button></div><div id="learn-check"></div><h3>Фото эталонов (память программы)</h3><div id="learn-gal"></div><h3>История исправлений</h3><div id="learn-hist"></div><h3>Сохранить исправления в библиотеку</h3><div id="learn-lib"></div></div>';
     after.parentNode.insertBefore(s, after.nextSibling);
     $('learn-set').addEventListener('change', function () { CSET = this.value; try { localStorage.setItem(CSET_KEY, CSET); } catch (e) { /* без памяти */ } HIST.lim = 60; cHistUi(); cRefsUi(); countRefinish(); });
     $('learn-new').addEventListener('click', function () {
@@ -4793,7 +4803,7 @@ function analyse(canvas, mergeD) {
         (arr || []).forEach(function (x) {
           if (!x || C_MINS.indexOf(x.m) < 0 || ![x.b, x.rg, x.bg].every(function (v) { return typeof v === 'number' && isFinite(v); })) return;
           if (CREFS.some(function (y) { return y.img === x.img && y.fid === x.fid && y.m === x.m && cSetOf(y) === cSetOf(x); })) return;
-          var nx = { tx: Array.isArray(x.tx) && x.tx.length === 3 && x.tx.every(isFinite) ? x.tx : undefined, k2: x.k2 ? String(x.k2) : undefined, m: x.m, b: x.b, rg: x.rg, bg: x.bg, img: String(x.img || 'import'), fid: x.fid, px: x.px, py: x.py, set: x.set || CSET, t: x.t || Date.now(), pred: C_MINS.indexOf(x.pred) >= 0 ? x.pred : undefined, pc: typeof x.pc === 'number' ? x.pc : undefined }; CREFS.push(nx); add++;
+          var nx = { tx: Array.isArray(x.tx) && x.tx.length === 3 && x.tx.every(isFinite) ? x.tx : undefined, k2: x.k2 ? String(x.k2) : undefined, m: x.m, b: x.b, rg: x.rg, bg: x.bg, img: String(x.img || 'import'), fid: x.fid, px: x.px, py: x.py, set: x.set || CSET, t: x.t || Date.now(), pred: C_MINS.indexOf(x.pred) >= 0 ? x.pred : undefined, pc: typeof x.pc === 'number' ? x.pc : undefined, src: x.src === 'g' ? 'g' : undefined, ex: x.ex && typeof x.ex === 'object' ? x.ex : undefined }; CREFS.push(nx); add++;
           var pic = j.pics && j.pics[cRefId(x)]; if (typeof pic === 'string' && pic.indexOf('data:image/') === 0 && pic.length < 200000) cPicSave(nx, pic);
         });
         (j.merges || []).forEach(function (x) { if (x && x.img && Array.isArray(x.a) && Array.isArray(x.b) && !CMERGES.some(function (y) { return cMergeId(y) === cMergeId(x); })) { cMergeAdd({ img: x.img, a: x.a, b: x.b, t: x.t || Date.now() }); am++; } });
@@ -5260,6 +5270,10 @@ function analyse(canvas, mergeD) {
   }
   setTimeout(function () { try { cQuickUi(); } catch (e) { /* панель подсчёта ещё не создана */ } var b = $('learn-check-go'); if (b) b.addEventListener('click', cMemCheck);
     var nb = $('learn-nn-go'); if (nb) nb.addEventListener('click', function () { NN.sig = null; nnRetrain('вручную'); });
+    (function () { var box = $('learn-memk'); if (!box) return;
+      function mark() { Array.prototype.forEach.call(box.querySelectorAll('button'), function (x) { var on = Math.abs(parseFloat(x.getAttribute('data-k')) - MEMK) < 1e-6; x.classList.toggle('on', on); x.setAttribute('aria-pressed', on ? 'true' : 'false'); }); }
+      Array.prototype.forEach.call(box.querySelectorAll('button'), function (x) { x.addEventListener('click', function () { MEMK = parseFloat(x.getAttribute('data-k')); try { localStorage.setItem('anshlif_memk', String(MEMK)); } catch (e) { /* без сохранения */ } mark(); try { countRefinish(); } catch (e2) { /* снимка нет */ } }); });
+      mark(); })();
     if (nnLoad()) nnUi(); setTimeout(function () { if (!NN.ready || NN.sig !== nnSig()) nnRetrain('старт'); else nnUi(); }, 1500);
     var tp = $('learn-tips'); if (tp) { try { if (!localStorage.getItem('anshlif_tips_seen')) { tp.open = true; localStorage.setItem('anshlif_tips_seen', '1'); } } catch (e) { /* без памяти */ } } // при первом запуске советы раскрыты
   }, 0);
@@ -5491,7 +5505,7 @@ function analyse(canvas, mergeD) {
   // 3 признака текстуры (+ флаг), анизотропия XPL (+ флаг). Скрытые слои 32 и 32 (ReLU), выход — минералы библиотеки (softmax).
   // Обучение: синтетические зёрна по эталонам библиотеки (общая основа) + метки минералога (каждая ×40 с малым шумом).
   // Итог: P = (1 − w)·P_библиотека+метки + w·P_нейросеть; вес w ставится по проверке на ваших метках (по снимкам).
-  var NN = { ready: false, busy: false, w: 0, cls: [], net: null, mu: null, sd: null, info: '', nLab: 0, accN: null, accG: null, ver: 2, gen: 0 };
+  var NN = { ready: false, busy: false, w: 0, cls: [], net: null, mu: null, sd: null, info: '', nLab: 0, accN: null, accG: null, accM: null, ver: 3, gen: 0 };
   var NN_IN = 13;
   function nnRow(f, cv, sat, dpx, el, tx, an) {
     return [f.b, f.rg, f.bg, Math.min(cv, 1.2), Math.min(sat, 1), Math.log(Math.max(2, dpx || 20)), Math.log(Math.max(1, el || 1.5)),
@@ -5517,8 +5531,12 @@ function analyse(canvas, mergeD) {
     });
     refs.forEach(function (x) { // метки минералога: главное — они; исправления весомее
       var ci = idx[x.m]; if (ci == null || !isFinite(x.b)) return;
-      var base = nnFeatRef(x), corr = x.pred && x.pred !== x.m ? 1.5 : 1; if (!useTx) { base[7] = base[8] = base[9] = base[10] = 0; }
-      for (var k = 0; k < 40; k++) { var r2 = base.slice(); r2[0] += nnGauss(rnd) * 0.06; r2[1] += nnGauss(rnd) * 0.025; r2[2] += nnGauss(rnd) * 0.025; if (r2[10]) { r2[7] += nnGauss(rnd) * 0.08; r2[8] += nnGauss(rnd) * 0.08; } X.push(r2); Y.push(ci); W.push(3 * corr); }
+      var base = nnFeatRef(x), corr = x.pred && x.pred !== x.m ? 1.5 : 1, src = x.src === 'g' ? 1.5 : 1, noEx = !x.ex; if (!useTx) { base[7] = base[8] = base[9] = base[10] = 0; }
+      for (var k = 0; k < 40; k++) {
+        var r2 = base.slice(); r2[0] += nnGauss(rnd) * 0.06; r2[1] += nnGauss(rnd) * 0.025; r2[2] += nnGauss(rnd) * 0.025; if (r2[10]) { r2[7] += nnGauss(rnd) * 0.08; r2[8] += nnGauss(rnd) * 0.08; }
+        if (noEx) { r2[3] = 0.1 + rnd() * 0.4; r2[5] = Math.log(6) + rnd() * Math.log(15); r2[6] = Math.log(1 + rnd() * 2.5); } /* старая метка без формы и размера: сеть не должна на них опираться */
+        X.push(r2); Y.push(ci); W.push(3 * corr * src);
+      }
     });
     return { X: X, Y: Y, W: W, cls: cls };
   }
@@ -5566,7 +5584,12 @@ function analyse(canvas, mergeD) {
     }
     setTimeout(epoch, 0);
   }
-  function nnPredict(model, x) { var o = nnForward(model.net, nnPrep(x, model.mu, model.sd)), out = {}; model.cls.forEach(function (k, i) { out[k] = o[i]; }); return out; }
+  function nnPredict(model, x) { // ансамбль: среднее нескольких сетей (разные начальные веса и выборки) — устойчивее одной
+    var L = model.nets || [model], out = {};
+    L.forEach(function (M) { var o = nnForward(M.net, nnPrep(x, M.mu, M.sd)); model.cls.forEach(function (k, i) { out[k] = (out[k] || 0) + o[i] / L.length; }); });
+    return out;
+  }
+  function nnTrainEns(refs, n, epochs, seed, done) { var nets = [], cls = null; (function go(j) { if (j >= n) { done({ nets: nets, cls: cls }); return; } nnTrain(nnData(refs, nnRand(seed + 977 * j)), epochs, seed + 31 * j + 7, function (m) { cls = m.cls; nets.push({ net: m.net, mu: m.mu, sd: m.sd }); go(j + 1); }); })(0); }
   // вероятности сети × «возможность минерала» в этом типе руды (минералы, которые вы отмечали, возможны всегда)
   function nnPost(p, dep, labeled) {
     var pri = (C_DEP[dep] || C_DEP.porph).p, q = {}, tot = 0;
@@ -5586,41 +5609,42 @@ function analyse(canvas, mergeD) {
     Object.keys(q).forEach(function (k) { map[k] = (map[k] || 0) + w * q[k]; });
     if (map['не руда'] == null) map['не руда'] = 0;
     var res = Object.keys(map).map(function (k) { return { k: k, p: map[k] }; }), s = 0; res.forEach(function (o) { s += o.p; }); res.forEach(function (o) { o.p /= s || 1; });
-    res.sort(function (a, b) { return b.p - a.p; }); return res;
+    res.sort(function (a, b) { return b.p - a.p; });
+    var t0 = res[0].k, pn = w * (q[t0] || 0), po = (map[t0] || 0) - pn; res._nn = pn + po > 0 ? pn / (pn + po) : 0; /* доля нейросети в решении */
+    return res;
   }
   // переобучение: основа + все метки; проверка по снимкам (метки одного снимка не попадают и в обучение, и в проверку)
   function nnRetrain(why) {
     if (NN.busy) { NN.again = true; return; }
     NN.busy = true; NN.gen++; var gen = NN.gen; nnUi('обучается…');
     var refs = cRefsActive().filter(function (x) { return CM_BY[x.m] && isFinite(x.b); }), imgs = {}; refs.forEach(function (x) { imgs[x.img] = 1; }); var IM = Object.keys(imgs);
-    function finish(model, accN, accG) {
+    var NE = refs.length >= 6 ? 3 : 1; /* ансамбль из 3 сетей, когда есть метки */
+    function finish(model, V) {
       NN.busy = false; if (gen !== NN.gen) return;
-      model.tx = refs.filter(function (x) { return x.tx; }).length >= 30; /* текстуру сеть учит, когда меток с ней хотя бы 30 (иначе запоминает отдельные зёрна) */ NN.model = model; NN.ready = true; NN.sig = nnSig(); NN.nLab = refs.length; NN.accN = accN; NN.accG = accG;
-      // вес нейросети: по проверке на метках; пока меток мало — небольшой (второе мнение)
-      // вес — только по проверке: хуже библиотеки с метками — сеть не вмешивается; лучше — вклад растёт (до 60 %)
-      var w = 0.05; if (accN != null && accG != null) w = accN + 1e-9 < accG ? 0 : Math.max(0.1, Math.min(0.6, 0.2 + (accN - accG) * 1.5 + Math.min(refs.length, 100) / 500));
-      NN.w = w; nnSave(); nnUi();
+      model.tx = refs.filter(function (x) { return x.tx; }).length >= 30; /* текстуру сеть учит, когда меток с ней хотя бы 30 (иначе запоминает отдельные зёрна) */
+      NN.model = model; NN.ready = true; NN.sig = nnSig(); NN.nLab = refs.length; NN.accN = V ? V.accN : null; NN.accG = V ? V.accG : null; NN.accM = V ? V.accM : null;
+      /* вес — по проверке смеси «библиотека с метками + нейросеть» на ваших метках (по снимкам): берётся тот, при котором смесь
+         определяет метки лучше всего (при равенстве — с меньшей ошибкой вероятностей); не лучше чистой библиотеки — сеть не вмешивается */
+      NN.w = V ? V.w : 0.05; nnSave(); nnUi();
       try { countRefinish(); } catch (e) { /* снимок ещё не подсчитан */ }
       if (NN.again) { NN.again = false; nnRetrain('повтор'); }
     }
-    var D = nnData(refs, nnRand(20261127));
-    nnTrain(D, refs.length ? 14 : 10, 7, function (model) {
-      if (IM.length < 2 || refs.length < 6) { finish(model, null, null); return; }
-      // проверка: каждый снимок (до 8) по очереди убирается — сеть без него и «старый» классификатор без его меток определяют его метки
-      var folds = IM.slice().sort().slice(0, 8), okN = 0, okG = 0, tot = 0, fi = 0, all = CREFS; // каждый снимок по очереди — проверочный (до 8), порядок постоянный
+    nnTrainEns(refs, NE, refs.length ? 14 : 10, 20261127, function (model) {
+      if (IM.length < 2 || refs.length < 6) { finish(model, null); return; }
+      // проверка: каждый снимок (до 10) по очереди убирается — сеть без него и «старый» классификатор без его меток определяют его метки
+      var folds = IM.slice().sort().slice(0, 10), fi = 0, all = CREFS, rec = [], dep = ($('c-dep') || {}).value || 'porph';
       function next() {
-        if (fi >= folds.length) { finish(model, tot ? okN / tot : null, tot ? okG / tot : null); return; }
+        if (fi >= folds.length) { finish(model, nnPickW(rec)); return; }
         var im = folds[fi++], tr = refs.filter(function (x) { return x.img !== im; }), te = refs.filter(function (x) { return x.img === im; });
-        nnTrain(nnData(tr, nnRand(11 + fi)), 8, 13 + fi, function (m2) {
-          var dep = ($('c-dep') || {}).value || 'porph';
+        nnTrainEns(tr, 2, 8, 11 + fi, function (m2) {
+          m2.tx = tr.filter(function (y) { return y.tx; }).length >= 30; var lab2 = {}; tr.forEach(function (y) { lab2[y.m] = 1; });
           te.forEach(function (x) {
-            m2.tx = tr.filter(function (y) { return y.tx; }).length >= 30; var lab2 = {}; tr.forEach(function (y) { lab2[y.m] = 1; });
-            var p = nnPost(nnPredict(m2, nnInput(m2, nnFeatRef(x))), dep, lab2) || {}, best = null, bp = -1; Object.keys(p).forEach(function (k) { if (p[k] > bp) { bp = p[k]; best = k; } });
+            var pn = nnPost(nnPredict(m2, nnInput(m2, nnFeatRef(x))), dep, lab2) || {};
             CREFS = all.filter(function (y) { return y.img !== im; }); var off = NN.off; NN.off = true;
             var e = x.ex || {}, g = { f: { b: x.b, rg: x.rg, bg: x.bg }, raw: { cv: e.cv != null ? e.cv : 0.2, sat: e.sat || 0 }, area: 400, dpx: e.dpx || 25, an: e.an != null ? e.an : null, tx: x.tx || null }, sc = null;
             try { sc = cScore(g, { dep: dep, imgKey: '__проверка__', dL: 0 }); } catch (er) { sc = null; }
             NN.off = off; CREFS = all;
-            tot++; if (best === x.m) okN++; if (sc && sc[0] && sc[0].k === x.m) okG++;
+            var pg = {}; (sc || []).forEach(function (o) { pg[o.k] = o.p; }); rec.push({ m: x.m, pn: pn, pg: pg });
           });
           setTimeout(next, 0);
         });
@@ -5628,22 +5652,31 @@ function analyse(canvas, mergeD) {
       next();
     });
   }
+  function nnTop(p) { var b = null, v = -1; Object.keys(p).forEach(function (k) { if (p[k] > v) { v = p[k]; b = k; } }); return b; }
+  function nnPickW(rec) { // выбор веса нейросети по проверке смеси
+    if (!rec.length) return null;
+    function ev(w) { var ok = 0, ll = 0; rec.forEach(function (r) { var mx = {}; Object.keys(r.pg).concat(Object.keys(r.pn)).forEach(function (k) { mx[k] = (1 - w) * (r.pg[k] || 0) + w * (r.pn[k] || 0); }); if (nnTop(mx) === r.m) ok++; ll -= Math.log((mx[r.m] || 0) + 1e-3); }); return { ok: ok, ll: ll / rec.length }; }
+    var e0 = ev(0), e1 = ev(1), best = { w: 0, ok: e0.ok, ll: e0.ll }, n = rec.length;
+    [0.1, 0.2, 0.3, 0.45, 0.6].forEach(function (w) { var e = ev(w); if (e.ok > best.ok || (e.ok === best.ok && e.ll < best.ll - 0.01)) best = { w: w, ok: e.ok, ll: e.ll }; });
+    var cap = Math.min(0.6, 0.2 + Math.min(n, 200) / 250); if (best.w > cap) best.w = cap; /* пока меток мало — вклад ограничен */
+    return { w: best.w, accN: e1.ok / n, accG: e0.ok / n, accM: ev(best.w).ok / n };
+  }
   var NN_T = 0; function nnSoon() { clearTimeout(NN_T); NN_T = setTimeout(function () { if (NN.ready && NN.sig === nnSig()) return; nnRetrain('метки'); }, 2500); }
-  function nnSave() { try { var M = NN.model; localStorage.setItem('anshlif_nn', JSON.stringify({ v: NN.ver, tx: !!M.tx, sig: nnSig(), w: NN.w, accN: NN.accN, accG: NN.accG, nLab: NN.nLab, cls: M.cls, mu: Array.from(M.mu), sd: Array.from(M.sd), net: { nIn: M.net.nIn, nH: M.net.nH, nOut: M.net.nOut, W1: Array.from(M.net.W1), b1: Array.from(M.net.b1), W2: Array.from(M.net.W2), b2: Array.from(M.net.b2), W3: Array.from(M.net.W3), b3: Array.from(M.net.b3) } })); } catch (e) { /* нет места — обучится заново */ } }
+  function nnSave() { try { var M = NN.model, A = function (a) { return Array.from(a); }; localStorage.setItem('anshlif_nn', JSON.stringify({ v: NN.ver, tx: !!M.tx, sig: nnSig(), w: NN.w, accN: NN.accN, accG: NN.accG, accM: NN.accM, nLab: NN.nLab, cls: M.cls, nets: M.nets.map(function (E) { var N = E.net; return { mu: A(E.mu), sd: A(E.sd), nIn: N.nIn, nH: N.nH, nOut: N.nOut, W1: A(N.W1), b1: A(N.b1), W2: A(N.W2), b2: A(N.b2), W3: A(N.W3), b3: A(N.b3) }; }) })); } catch (e) { /* нет места — обучится заново */ } }
   function nnSig() { var a = cRefsActive(); return a.length + ':' + a.reduce(function (s, x) { return s + (x.t || 0); }, 0) % 1e9 + ':' + CM.length; }
   function nnLoad() {
-    try { var o = JSON.parse(localStorage.getItem('anshlif_nn') || 'null'); if (!o || o.v !== NN.ver || o.cls.length !== CM.length) return false;
+    try { var o = JSON.parse(localStorage.getItem('anshlif_nn') || 'null'); if (!o || o.v !== NN.ver || o.cls.length !== CM.length || !o.nets) return false;
       var F = function (a) { return Float32Array.from(a); };
-      NN.model = { tx: !!o.tx, cls: o.cls, mu: F(o.mu), sd: F(o.sd), net: { nIn: o.net.nIn, nH: o.net.nH, nOut: o.net.nOut, W1: F(o.net.W1), b1: F(o.net.b1), W2: F(o.net.W2), b2: F(o.net.b2), W3: F(o.net.W3), b3: F(o.net.b3) } };
-      NN.w = o.w; NN.accN = o.accN; NN.accG = o.accG; NN.nLab = o.nLab; NN.ready = true; NN.sig = o.sig; return o.sig === nnSig();
+      NN.model = { tx: !!o.tx, cls: o.cls, nets: o.nets.map(function (E) { return { mu: F(E.mu), sd: F(E.sd), net: { nIn: E.nIn, nH: E.nH, nOut: E.nOut, W1: F(E.W1), b1: F(E.b1), W2: F(E.W2), b2: F(E.b2), W3: F(E.W3), b3: F(E.b3) } }; }) };
+      NN.w = o.w; NN.accN = o.accN; NN.accG = o.accG; NN.accM = o.accM; NN.nLab = o.nLab; NN.ready = true; NN.sig = o.sig; return o.sig === nnSig();
     } catch (e) { return false; }
   }
   function nnUi(msg) {
     var box = $('learn-nn'); if (!box) return;
     var t = msg ? 'Нейросеть ' + msg : !NN.ready ? 'Нейросеть ещё не обучена.' :
-      'Нейросеть обучена: основа — эталоны библиотеки, метки минералога: ' + NN.nLab + '. ' +
-      (NN.accN != null ? 'Проверка на ваших метках (по снимкам): нейросеть ' + Math.round(NN.accN * 100) + ' %, библиотека с метками ' + Math.round(NN.accG * 100) + ' %. ' : 'Для проверки нужны метки хотя бы с двух снимков (сейчас — меньше). ') +
-      (NN.w ? 'Вклад нейросети в решение: ' + Math.round(NN.w * 100) + ' %.' : 'Пока сеть ошибается чаще, чем библиотека с метками, — в решение она не вмешивается. С ростом числа меток (по 20–30 на минерал с разных снимков) она начнёт помогать.');
+      'Нейросеть обучена' + (((NN.model && NN.model.nets) || [1]).length > 1 ? ' (ансамбль из ' + NN.model.nets.length + ' сетей — среднее их мнений)' : '') + ': основа — эталоны библиотеки, метки минералога: ' + NN.nLab + '. ' +
+      (NN.accN != null ? 'Проверка на ваших метках (каждый снимок по очереди скрыт): нейросеть одна ' + Math.round(NN.accN * 100) + ' %, библиотека с метками ' + Math.round(NN.accG * 100) + ' %, вместе ' + Math.round((NN.accM != null ? NN.accM : NN.accG) * 100) + ' %. ' : 'Для проверки нужны метки хотя бы с двух снимков (сейчас — меньше). ') +
+      (NN.w ? 'Вклад нейросети в решение: ' + Math.round(NN.w * 100) + ' %.' : 'Пока сеть не улучшает определение ваших меток — в решение она не вмешивается. С ростом числа меток (по 20–30 на минерал с разных снимков) она начнёт помогать.');
     box.textContent = t;
   }
   // ===== NEURO-END =====
