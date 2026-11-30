@@ -256,6 +256,13 @@ html.no-fx .cbar-t i, html.no-fx .cprog-b i { transition: none; }
 :root[data-theme="dark"] .brand .bb-mark, :root[data-theme="dark"] .about-mark { color: #F1F4F9; }
 .about-dlg { border: 1px solid var(--line); border-radius: 14px; padding: 0; width: min(560px, 92vw); background: var(--surface); color: var(--fg); box-shadow: 0 24px 60px -20px rgba(0,0,0,.5); }
 .about-dlg::backdrop { background: rgba(10,16,24,.55); }
+.news-dlg { width: min(760px, 94vw); }
+.news-body { max-height: 72vh; overflow: auto; gap: 6px; }
+.news-body h3 { margin: .6em 0 .2em; font-size: 1.02rem; }
+.news-body ul { margin: 0; padding-left: 1.2em; }
+.news-body li { margin: .25em 0; line-height: 1.45; }
+.linkbtn { background: none; border: 0; padding: 0; color: inherit; text-decoration: underline; cursor: pointer; font: inherit; }
+#newsBadge { margin-left: .6em; }
 .about-bar { display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 12px 16px; background: linear-gradient(100deg, #E8833A, #C45A1C); color: #fff; }
 .about-bar button { padding: 6px 12px; }
 .about-body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 12px; }
@@ -728,13 +735,53 @@ html.no-fx .bb-fx { opacity: .9; }
   <span>Разработчик: <b>Rustamov_Oybek</b></span>
   <span class="brand-sep" aria-hidden="true">·</span>
   <span>© 2026 Rustamov_Oybek</span>
+  <span class="brand-sep" aria-hidden="true">·</span>
+  <button type="button" class="linkbtn" id="footNews">Что нового</button>
 </footer>
+<dialog id="newsDlg" class="about-dlg news-dlg" aria-labelledby="newsTtl">
+  <div class="about-bar"><b id="newsTtl">Что нового в программе</b><button type="button" id="newsClose">Закрыть</button></div>
+  <div class="about-body news-body">
+    <section><h3>Версии 3.12–3.13 — магнетит и гематит, метка части зерна, общая разметка и разметка по цвету</h3><ul>
+      <li><b>Магнетит и гематит различаются.</b> Эталоны пересчитаны по снимку минералога (BX51, мартит): магнетит темнее, с розовато-бурым оттенком; гематит примерно вдвое ярче и голубее. Раньше у обоих в библиотеке был одинаковый цвет (оценка по спектрам), и программа называла их рутилом или энаргитом. Библиотека — версия 7; строки, которые вы меняли сами, не перезаписываются.</li>
+      <li><b>Срастание магнетита с гематитом делится на две фазы,</b> даже если гематит пятнистый и с порами. Обе фазы больше не склеиваются в одно зерно через мелкие обломки на их стыке.</li>
+      <li><b>Метка ставится только на ту часть зерна, по которой щёлкнули.</b> Раньше метка на гематите переходила и на магнетит того же зерна, а в память записывался цвет смеси двух фаз. Теперь каждая фаза отмечается отдельно, и в память идёт цвет именно отмеченной части.</li>
+      <li><b>«Всё зерно целиком»</b> — галочка в карточке зерна: метка ставится на все части и фазы зерна.</li>
+      <li><b>Общая разметка рамкой.</b> В «Быстрой разметке» выберите минерал, нажмите «▭ Рамкой» и обведите область на снимке в режиме «Зёрна». Все зёрна, которые хотя бы наполовину внутри рамки, получают этот минерал. Обводите только однородные участки — или включите «по цвету».</li>
+      <li><b>Разметка по цвету.</b> Галочка «по цвету» рядом с «▭ Рамкой»: начните рамку на зерне нужного цвета — отметятся только части зёрен такого же цвета и яркости внутри рамки (в мартите — только гематит или только магнетит). В карточке зерна кнопка «Отметить все похожие по цвету на снимке…» делает то же по всему снимку: образец — часть зерна, по которой вы щёлкнули. Отмечайте так оба минерала срастания — если отметить только один, программа может причислить к нему и часть второго.</li>
+      <li><b>Длина линейки масштаба читается с подписи</b> («1000 мкм», «100 µm», «1 мм»). Раньше бралось 100 мкм, и на снимке с линейкой 1000 мкм размеры зёрен выходили в 10 раз меньше. Если число прочитано неверно, введите своё — оно сохраняется.</li>
+    </ul></section>
+    <section><h3>Версия 3.11 — подписи минералога на снимке</h3><ul>
+      <li>Кнопка <b>«Прочитать подписи»</b> в режиме «Зёрна». Программа без интернета находит рамки с напечатанными названиями или сокращениями минералов (Py, Cp, Cph, Cv, Bn, Mo, «Борнит»…) и прослеживает цветные стрелки (зелёные, бирюзовые, красные) до зёрен.</li>
+      <li>Найденное показывается списком: надпись, минерал (можно исправить), уверенность, число зёрен. Метки ставятся только после вашего подтверждения.</li>
+      <li>Подтверждённые надписи запоминаются — в следующий раз читаются увереннее.</li>
+      <li>Не читаются рукописные надписи и текст прямо на зёрнах. Серые и чёрные стрелки не прослеживаются: программа предлагает ближайшее к рамке зерно, его нужно проверить.</li>
+    </ul></section>
+    <section><h3>Версия 3.10 — сила памяти</h3><ul>
+      <li><b>«Сила памяти»</b> (раздел «Обучение программы»): ×1, ×1,5 (по умолчанию), ×2, ×3 — насколько ваши метки весомее библиотеки эталонов.</li>
+      <li>Метка, поставленная в карточке зерна (режим «Зёрна»), весит в 1,5 раза больше; исправление ошибки программы — ещё в 1,5 раза больше.</li>
+      <li>В карточке зерна видно, <b>откуда решение</b>: библиотека эталонов, ваши метки или нейросеть (в процентах).</li>
+      <li>Нейросеть — ансамбль из трёх сетей. Её вклад выбирается проверкой на ваших метках (каждый снимок по очереди скрывается): если сеть не улучшает результат, она не вмешивается.</li>
+    </ul></section>
+    <section><h3>Версия 3.9 — нейросеть</h3><ul>
+      <li>Встроенная нейросеть (работает без интернета, на этом компьютере): учится на эталонах библиотеки и на ваших метках, переобучается сама через несколько секунд после новых меток. Состояние — в разделе «Обучение программы».</li>
+    </ul></section>
+    <section><h3>Версии 3.6–3.8 — память и срастания</h3><ul>
+      <li>Метки больше не «забываются»: привязаны к точке щелчка, восстанавливаются при повторном открытии снимка, фото эталонов сохраняются.</li>
+      <li>«Память ошибок»: исправленная ошибка программы подавляет её и на похожих зёрнах других снимков. «Проверить память» показывает, какие метки программа ещё не узнаёт и какие противоречат друг другу.</li>
+      <li>Срастания (борнит + ковеллин, галенит + ковеллин и др.) делятся на фазы по цвету пикселей.</li>
+      <li>Снимок показывается как есть; ☀ — ярче по желанию.</li>
+      <li>Качество снимка (резкость, пересвет, освещение), раскрытие минералов, подсчёт по нескольким полям, точечный подсчёт смолы, «Советы минералогу».</li>
+    </ul></section>
+    <p class="note">Всё работает без интернета. Метки, эталоны и обученная нейросеть хранятся в базе программы (папка data) — делайте резервную копию в разделе «Обучение программы».</p>
+  </div>
+</dialog>
 <dialog id="aboutDlg" class="about-dlg" aria-labelledby="aboutTtl">
   <div class="about-bar"><b id="aboutTtl">О программе</b><button type="button" id="aboutClose">Закрыть</button></div>
   <div class="about-body">
     <div class="about-logo"><svg class="about-mark" viewBox="0 0 80 54" fill="none" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true"><path d="M8 6H20V16L30 26H50L60 16V6H72V48L67 41L62 47H18L13 41L8 48Z" stroke="currentColor" stroke-width="4.2"/><path d="M30 4L40 15L50 4V15L61 24L53 34H27L19 24L30 15Z" style="stroke:var(--crown,#E8833A)" stroke-width="4.2"/></svg><div><div class="about-name">Anshlif</div><div class="note">Анализ рудных аншлифов · Olympus BX51, отражённый свет</div></div></div>
     <table class="about-t"><tr><td>Разработчик</td><td><b>Rustamov_Oybek</b></td></tr><tr><td>При участии</td><td>Claude (Anthropic)</td></tr><tr><td>Версия</td><td id="aboutVer">—</td></tr><tr><td>Год</td><td>2026</td></tr></table>
     <p class="note">По снимку находит и считает рудные зёрна, определяет минералы (23), измеряет размеры (мкм, Ферет) и ассоциации, составляет отчёт Word. Своя база эталонов и образцов, запоминает исправления.</p>
+    <p><button type="button" id="aboutNews">Что нового</button></p>
     <p class="note">© 2026 Rustamov_Oybek</p>
   </div>
 </dialog>
@@ -1410,7 +1457,7 @@ function analyse(canvas, mergeD) {
   // Метка: по умолчанию — только та часть зерна, по которой щёлкнули (фаза срастания: магнетит и гематит одного зерна, обломок);
   // «целиком» — все части и фазы зерна. Признаки эталона берутся у отмеченной части, а не у смеси фаз.
   function cLabelApply(c, g, m, m0, at, whole, src, prev) {
-    var key = c.imgKey || 'img', single = !whole && !!at && g.members.length > 1;
+    var key = c.imgKey || 'img', single = !whole && !!at; /* одна часть: без переноса на вторую фазу срастания */
     var T = single ? [m0] : g.members.slice();
     T.forEach(function (fi) { var f = c.frags[fi]; if (!f) return; f.user = m; if (!single) (f.phaseOf || []).forEach(function (q) { if (c.frags[q]) c.frags[q].user = m; }); });
     CREFS = CREFS.filter(function (x) { return !(x.img === key && T.indexOf(cFi(x)) >= 0); });
@@ -1440,6 +1487,25 @@ function analyse(canvas, mergeD) {
       var m0 = g.members.slice().sort(function (a, b) { return (c.frags[b] ? c.frags[b].area : 0) - (c.frags[a] ? c.frags[a].area : 0); })[0];
       var old = CREFS.filter(function (x) { return x.img === key && g.members.indexOf(cFi(x)) >= 0; })[0];
       cLabelApply(c, g, m, m0, null, true, old && old.src, old); n++; });
+    cRefsSave(); countFinish(c); cLearnNote(c, m, before); return n;
+  }
+  // «По цвету»: части зёрен (обломки, фазы), похожие по цвету и яркости на образец — как «волшебная палочка»
+  function cFragSim(A, B) { var db = (A.f.b - B.f.b) / 0.2, dr = (A.f.rg - B.f.rg) / 0.12, dg = (A.f.bg - B.f.bg) / 0.12; return db * db + dr * dr + dg * dg; } /* яркость строже, чем при склейке: магнетит и гематит близки по цвету, но различаются яркостью */
+  function cSimilarFrags(c, f0, rect) { // [{fi, q, at}] — части с цветом в пределах 2σ от образца (в рамке, если задана)
+    var out = [], F = c.frags, seen = {}; if (!f0 || !f0.f) return out;
+    for (var y = rect ? rect[1] : 0; y <= (rect ? rect[3] : c.h - 1); y++) for (var x = rect ? rect[0] : 0; x <= (rect ? rect[2] : c.w - 1); x++) {
+      var i = y * c.w + x, fi = c.fcomp[i], q = c.comp[i]; if (fi < 0 || q < 0 || seen[fi]) continue; seen[fi] = 1;
+      var f = F[fi], g = c.grains[q]; if (!f || !f.f || f.del || f.dark || !g || g.del || f.area < 15) continue;
+      if (cFragSim(f, f0) < 4) out.push({ fi: fi, q: q, at: [x, y] });
+    }
+    return out;
+  }
+  function cLabelFrags(st, L, m) { // метка на каждую найденную часть (не на всё зерно) — одним пересчётом
+    var c = st.cnt; if (!c || !L.length || C_MINS.indexOf(m) < 0) return 0;
+    var before = cGroupsSnap(c), key = c.imgKey || 'img', n = 0;
+    L.slice(0, 600).forEach(function (z) { var g = c.grains[z.q]; if (!g || g.members.indexOf(z.fi) < 0) return;
+      var old = CREFS.filter(function (x) { return x.img === key && cFi(x) === z.fi; })[0];
+      cLabelApply(c, g, m, z.fi, z.at, false, old && old.src, old); n++; });
     cRefsSave(); countFinish(c); cLearnNote(c, m, before); return n;
   }
   // Qoida bo'yicha dastlabki taklif (faqat oddiy qaytgan yorug'lik rangi). Belgilangan donalar bo'lsa, ular ustun turadi.
@@ -3412,6 +3478,7 @@ function analyse(canvas, mergeD) {
       '<div class="lblq"><p class="note">Что это за минерал? Ответ запомнится и будет учитываться на всех следующих снимках (клавиши 1–4, Enter = верно, N = следующее сомнительное).</p>' +
       (function () { var q = []; if (!g.user && C_MINS.indexOf(g.auto) >= 0) q.push(g.auto); (g.cand || []).forEach(function (x) { if (q.indexOf(x.k) < 0 && x.k !== 'не определено') q.push(x.k); }); if (q.indexOf('не руда') < 0) q.push('не руда'); var conf0 = !g.user && C_MINS.indexOf(g.auto) >= 0; return q.slice(0, 4).map(function (k, i) { return '<button type="button" data-q="' + k + '"' + (i === 0 && conf0 ? ' class="primary"' : '') + '><b>' + (i + 1) + '</b> ' + (i === 0 && conf0 ? '✓ Верно: ' : '') + xe(k) + '</button>'; }).join(' '); })() +
       '</div>' + (g.members.length > 1 ? '<p class="note"><label><input type="checkbox" id="c-lwhole"' + (C.whole ? ' checked' : '') + '> отмечать всё зерно целиком (все его части и фазы)</label> — иначе метка ставится только на ту часть зерна, по которой вы щёлкнули (например, гематит в срастании с магнетитом).</p>' : '') + '<p class="note">Другой минерал:</p>' +
+      '<p class="row"><button type="button" id="c-lsim">Отметить все похожие по цвету на снимке…</button></p>' +
       '<p class="row"><select id="c-lsel" style="width:auto">' + opts + '</select> <button type="button" id="c-lset">Отметить</button>' + (g.user ? ' <button type="button" id="c-lclr">Снять метку</button>' : '') + '</p>' +
       '<p class="row"><button type="button" id="c-mrg">Склеить с соседним зерном…</button>' + (cHasManual(c, g) ? ' <button type="button" id="c-umrg">Отменить ручную склейку</button>' : '') + '</p>' +
       '<p class="note">Зерно разбито трещиной или катаклазом на части? Нажмите «Склеить с соседним зерном…» и щёлкните другую часть (или Shift + щелчок). Склейка сохраняется в базе программы для этого снимка. Обратное — «Разделить» (автоматическая склейка) и «Отменить ручную склейку».</p>' +
@@ -3420,6 +3487,13 @@ function analyse(canvas, mergeD) {
     var m0 = g.members[0], key = c.imgKey || 'img', at = null;
     if (C.lastXY && C.lastXY[2] === c.sel && c.fcomp) { var fa0 = c.fcomp[C.lastXY[1] * c.w + C.lastXY[0]]; if (fa0 >= 0 && g.members.indexOf(fa0) >= 0) { m0 = fa0; at = [C.lastXY[0], C.lastXY[1]]; } } // метка — на обломок под щелчком
     var lw = $('c-lwhole'); if (lw) lw.addEventListener('change', function () { C.whole = lw.checked; });
+    var ls = $('c-lsim'); if (ls) ls.addEventListener('click', function () { // как «волшебная палочка»: образец — часть зерна под щелчком
+      var f0 = c.frags[m0], L = cSimilarFrags(c, f0, null), area = 0; L.forEach(function (z) { area += c.frags[z.fi].area; });
+      var m = $('c-lsel').value || g.user || g.auto, box = $('c-lsim-ok');
+      if (!box) { box = document.createElement('p'); box.id = 'c-lsim-ok'; box.className = 'row'; ls.parentNode.after(box); }
+      box.innerHTML = '<span class="note">Похожих по цвету частей зёрен на снимке: <b>' + L.length + '</b> (' + area + ' px). Минерал — из списка ниже, образец — часть зерна под щелчком.</span> <button type="button" id="c-lsim-go">Отметить все как «' + xe(m) + '»</button>';
+      $('c-lsim-go').addEventListener('click', function () { var m2 = $('c-lsel').value || m; cLabelFrags(st, L, m2); countRender(st); try { vDraw(performance.now()); } catch (e) { /* вид */ } });
+    });
     $('c-lset').addEventListener('click', function () {
       var m = $('c-lsel').value;
       countLabel(m);
@@ -3504,6 +3578,16 @@ function analyse(canvas, mergeD) {
     $('aboutBtn').addEventListener('click', function () { var v = $('app-ver'); if (v && v.textContent && $('aboutVer')) $('aboutVer').textContent = v.textContent; if (dlg.showModal) dlg.showModal(); else dlg.setAttribute('open', ''); });
     $('aboutClose').addEventListener('click', function () { if (dlg.close) dlg.close(); else dlg.removeAttribute('open'); });
     dlg.addEventListener('click', function (e) { if (e.target === dlg && dlg.close) dlg.close(); });
+  })();
+  (function () { // «Что нового»: список изменений по версиям; после обновления — неброская кнопка в шапке (без всплывающего окна)
+    var nd = $('newsDlg'), NEWS = '3.13'; if (!nd) return;
+    function open() { if (nd.showModal) nd.showModal(); else nd.setAttribute('open', ''); try { localStorage.setItem('anshlif_news_seen', NEWS); } catch (e) { /* без памяти */ } var b = $('newsBadge'); if (b) b.remove(); }
+    $('newsClose').addEventListener('click', function () { if (nd.close) nd.close(); else nd.removeAttribute('open'); });
+    nd.addEventListener('click', function (e) { if (e.target === nd && nd.close) nd.close(); });
+    ['aboutNews', 'footNews'].forEach(function (id) { var b = $(id); if (b) b.addEventListener('click', function () { var ad = $('aboutDlg'); if (ad && ad.open && ad.close) ad.close(); open(); }); });
+    var seen = null; try { seen = localStorage.getItem('anshlif_news_seen'); } catch (e) { seen = NEWS; }
+    var ab = $('aboutBtn');
+    if (seen !== NEWS && ab && ab.parentNode && ab.parentNode.insertBefore) { try { var b = document.createElement('button'); b.type = 'button'; b.id = 'newsBadge'; b.textContent = 'Что нового в ' + NEWS; b.addEventListener('click', open); ab.parentNode.insertBefore(b, ab); } catch (e) { /* без кнопки */ } }
   })();
   // ===================== Пакетная обработка: много снимков = много проб =====================
   // Каждый снимок считается так же, как в «Подсчёте зёрен» (те же настройки панели), затем от результата остаётся
@@ -4815,7 +4899,7 @@ function analyse(canvas, mergeD) {
       '<li><b>Съёмка.</b> Одинаковые настройки камеры и баланс белого; фокус по зёрнам; пересвет не больше 10 % площади руды (блок «Качество снимка»); освещение по Кёлеру; масштабная линейка в кадре. Снимок показывается как есть; кнопка ☀ под снимком делает тёмный снимок ярче только для просмотра.</li>' +
       '<li><b>Метка на срастании.</b> Если программа разделила зерно на две фазы (например, борнит и халькопирит), а вы считаете зерно одним минералом — отметьте его: обе фазы получат вашу метку и снова станут одним зерном.</li>' +
       '<li><b>Проба — несколько полей.</b> Снимайте 5–10 полей по всей площади аншлифа и добавляйте в отчёт с одинаковым названием пробы — программа покажет погрешность и сколько полей ещё нужно.</li>' +
-      '<li><b>Метка части и общая разметка.</b> Щелчок по зерну отмечает только ту его часть, по которой вы щёлкнули: в срастании магнетита с гематитом отметьте каждую фазу отдельно — метка на гематите не перекрасит магнетит. Чтобы отметить зерно целиком со всеми частями — галочка «всё зерно целиком» в карточке. Много одинаковых зёрен сразу: выберите минерал в «Быстрой разметке», нажмите «▭ Рамкой» и обведите область — все зёрна, которые хотя бы наполовину внутри, получат этот минерал. Обводите только однородные участки: рамка вокруг срастания отметит обе фазы одним минералом.</li>' +
+      '<li><b>Метка части и общая разметка.</b> Щелчок по зерну отмечает только ту его часть, по которой вы щёлкнули: в срастании магнетита с гематитом отметьте каждую фазу отдельно — метка на гематите не перекрасит магнетит. Чтобы отметить зерно целиком со всеми частями — галочка «всё зерно целиком» в карточке. Много одинаковых зёрен сразу: выберите минерал в «Быстрой разметке», нажмите «▭ Рамкой» и обведите область — все зёрна, которые хотя бы наполовину внутри, получат этот минерал. Обводите только однородные участки: рамка вокруг срастания отметит обе фазы одним минералом. С галочкой «по цвету» отметятся только части того же цвета, что и зерно, с которого вы начали рамку; кнопка «Отметить все похожие по цвету» в карточке — то же для всего снимка.</li>' +
       '<li><b>Подписи на снимках.</b> Если вы подписываете минералы в графическом редакторе — напечатанное название или сокращение (Py, Cp, Cv, «Борнит»…) в светлой рамке и цветная (зелёная, бирюзовая, красная) стрелка к зерну, — в режиме «Зёрна» нажмите «Прочитать подписи». Программа прочитает их без интернета и предложит сделать метками; вы подтверждаете каждую. Исправленная надпись запоминается. Серые и чёрные стрелки программа не прослеживает — предложит ближайшее к рамке зерно, его нужно проверить.</li>' +
       '<li><b>Сила памяти.</b> Самые весомые метки — поставленные в карточке зерна (режим «Зёрна»). Если программа медленно перенимает ваши решения — выберите «×2» или «×3» в разделе «Обучение программы»; если одна метка «перекрашивает» слишком много зёрен — «×1». В карточке зерна видно, откуда решение: библиотека, ваши метки или нейросеть.</li>' +
       '<li><b>Резервная копия памяти.</b> «Экспорт» сохраняет метки с фото в файл — его можно перенести на другой компьютер или передать коллеге («Импорт»). Папку data рядом с программой тоже копируйте при переезде.</li>' +
@@ -5313,7 +5397,9 @@ function analyse(canvas, mergeD) {
     rb.addEventListener('click', function () { MEM.rect = !MEM.rect; rb.setAttribute('aria-pressed', MEM.rect ? 'true' : 'false'); rb.classList.toggle('on', MEM.rect);
       hint.textContent = MEM.rect ? (MEM.quick ? ' Режим «Зёрна»: протяните рамку мышью по снимку — все зёрна внутри станут «' + MEM.quick + '».' : ' Сначала выберите минерал в списке слева.') : ''; });
     sel.addEventListener('change', function () { if (MEM.rect) hint.textContent = MEM.quick ? ' Протяните рамку мышью по снимку — все зёрна внутри станут «' + MEM.quick + '».' : ' Сначала выберите минерал в списке слева.'; });
-    wrap.append(' ', rb, hint); host.parentNode.insertBefore(wrap, host.nextSibling);
+    var cl = el('label', 'sl'), cb = el('input'); cb.type = 'checkbox'; cb.id = 'c-qcolor'; cb.addEventListener('change', function () { MEM.rectColor = cb.checked; });
+    cl.append(cb, ' по цвету (начните рамку на зерне — отметятся только части такого же цвета)');
+    wrap.append(' ', rb, ' ', cl, hint); host.parentNode.insertBefore(wrap, host.nextSibling);
     cRectInit();
   }
   // «Общая разметка» рамкой: в режиме «Зёрна» при включённой кнопке «▭ Рамкой» и выбранном минерале
@@ -5324,7 +5410,7 @@ function analyse(canvas, mergeD) {
     cv.addEventListener('pointerdown', function (e) {
       if (!MEM.rect || !MEM.quick || V.mode !== 'count' || e.button !== 0) return; var st = state[V.kind]; if (!st || !st.cnt) return;
       e.stopImmediatePropagation(); e.preventDefault(); try { cv.setPointerCapture(e.pointerId); } catch (er) { /* не критично */ }
-      st0 = { x: e.clientX, y: e.clientY, p: pt(e) };
+      st0 = { x: e.clientX, y: e.clientY, p: pt(e) }; var fi0 = st.cnt.fcomp ? st.cnt.fcomp[st0.p[1] * st.cnt.w + st0.p[0]] : -1; st0.f = MEM.rectColor && fi0 >= 0 ? st.cnt.frags[fi0] : null;
       box = document.createElement('div'); box.className = 'c-rectsel'; box.style.cssText = 'position:fixed;border:2px dashed #fff;outline:1px solid #000;background:rgba(255,255,255,.12);pointer-events:none;z-index:50;left:' + e.clientX + 'px;top:' + e.clientY + 'px;width:0;height:0';
       document.body.append(box);
     }, true);
@@ -5333,6 +5419,10 @@ function analyse(canvas, mergeD) {
       if (!box) return; e.stopImmediatePropagation(); box.remove(); box = null; V.noClick = true; setTimeout(function () { V.noClick = false; }, 0);
       var st = state[V.kind], c = st && st.cnt; if (!c) return; var p1 = st0.p, p2 = pt(e), x0 = Math.min(p1[0], p2[0]), x1 = Math.max(p1[0], p2[0]), y0 = Math.min(p1[1], p2[1]), y1 = Math.max(p1[1], p2[1]);
       if (x1 - x0 < 3 || y1 - y0 < 3) return;
+      if (MEM.rectColor) { /* «по цвету»: только части, похожие на ту, с которой начали рамку */
+        if (!st0.f || !st0.f.f) { $('c-qrect-note').textContent = ' Режим «по цвету»: начните рамку на зерне нужного цвета.'; return; }
+        var Lc = cSimilarFrags(c, st0.f, [x0, y0, x1, y1]), nc = cLabelFrags(st, Lc, MEM.quick); countRender(st); try { vDraw(performance.now()); } catch (er) { /* вид */ }
+        $('c-qrect-note').textContent = ' Отмечено по цвету: ' + nc + ' частей зёрен — «' + MEM.quick + '».'; return; }
       var hit = {}, ids = []; for (var y = y0; y <= y1; y++) for (var x = x0; x <= x1; x++) { var q = c.comp[y * c.w + x]; if (q >= 0) hit[q] = (hit[q] || 0) + 1; }
       Object.keys(hit).forEach(function (k) { var g = c.grains[+k]; if (!g || g.del) return; if (g.group === 'не руда' && MEM.quick !== 'не руда') return; if (hit[k] >= 0.5 * g.area) ids.push(+k); }); /* зерно — внутри рамки хотя бы наполовину */
       if (!ids.length) { $('c-qrect-note').textContent = ' В рамке нет рудных зёрен.'; return; }
