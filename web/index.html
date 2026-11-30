@@ -513,6 +513,9 @@ html.no-fx .bb-fx { opacity: .9; }
 .qual.warn ul { margin: .3em 0 0 1.1em; padding: 0; }
 .pc-dlg { max-width: 96vw; width: auto; border: 0; border-radius: 14px; padding: 14px 16px; background: var(--bg, #fff); color: inherit; box-shadow: 0 20px 60px rgba(0,0,0,.4); }
 .pc-dlg::backdrop { background: rgba(10,6,2,.55); }
+.ar-dlg { max-width: min(860px, 96vw); }
+.ar-dlg .ctab td, .ar-dlg .ctab th { text-align: left; vertical-align: middle; }
+.ar-dlg select { width: auto; max-width: 100%; }
 .pc-top { display: flex; flex-wrap: wrap; gap: .6em; align-items: center; margin-bottom: .3em; }
 .pc-wrap { display: inline-block; overflow: hidden; border-radius: 10px; background: #000; line-height: 0; }
 .pc-wrap canvas { display: block; cursor: crosshair; touch-action: none; }
@@ -2647,7 +2650,7 @@ function analyse(canvas, mergeD) {
       if (typeof x.px === 'number') { doc.px = x.px; doc.py = x.py; }
       if (x.k2) doc.k2 = String(x.k2).slice(0, 80);
       if (x.set) doc.set = String(x.set).slice(0, 60);
-      if (x.src === 'g') doc.src = 'g';
+      if (x.src === 'g' || x.src === 'img') doc.src = x.src; /* g — карточка зерна, img — подпись минералога на снимке */
       if (x.ex) doc.ex = { cv: x.ex.cv, sat: x.ex.sat, dpx: x.ex.dpx, el: x.ex.el, an: x.ex.an };
       if (x.tx && x.tx.length === 3 && x.tx.every(isFinite)) doc.tx = x.tx.map(Number);
       REFDB.api.collection('refs').doc(id).set(doc)
@@ -2664,7 +2667,7 @@ function analyse(canvas, mergeD) {
   var refTimer = 0;
   function cRefsFromDb(snap) {
     var rows = {}, next = [];
-    snap.docs.forEach(function (d) { var o = d.data(); if (cRefOk(o)) { rows[d.id] = o; next.push({ src: o.src === 'g' ? 'g' : undefined, ex: o.ex && typeof o.ex === 'object' ? o.ex : undefined, tx: Array.isArray(o.tx) && o.tx.length === 3 && o.tx.every(isFinite) ? o.tx.map(Number) : undefined, k2: o.k2 ? String(o.k2) : undefined, px: typeof o.px === 'number' ? o.px : undefined, py: typeof o.py === 'number' ? o.py : undefined, set: o.set ? String(o.set) : undefined, m: o.m, b: o.b, rg: o.rg, bg: o.bg, img: String(o.img || ''), fid: o.fid, t: o.t, pred: C_MINS.indexOf(o.pred) >= 0 ? o.pred : undefined, pc: o.pc, synced: true }); } });
+    snap.docs.forEach(function (d) { var o = d.data(); if (cRefOk(o)) { rows[d.id] = o; next.push({ src: o.src === 'g' || o.src === 'img' ? o.src : undefined, ex: o.ex && typeof o.ex === 'object' ? o.ex : undefined, tx: Array.isArray(o.tx) && o.tx.length === 3 && o.tx.every(isFinite) ? o.tx.map(Number) : undefined, k2: o.k2 ? String(o.k2) : undefined, px: typeof o.px === 'number' ? o.px : undefined, py: typeof o.py === 'number' ? o.py : undefined, set: o.set ? String(o.set) : undefined, m: o.m, b: o.b, rg: o.rg, bg: o.bg, img: String(o.img || ''), fid: o.fid, t: o.t, pred: C_MINS.indexOf(o.pred) >= 0 ? o.pred : undefined, pc: o.pc, synced: true }); } });
     var locById = {}; CREFS.forEach(function (x) { locById[cRefId(x)] = x; });
     next.forEach(function (y) { var l = locById[cRefId(y)]; if (l && l.tx && !y.tx) y.tx = l.tx; }); // текстура дописана локально, а база ещё не обновилась
     CREFS.forEach(function (x) { var id = cRefId(x); if (rows[id]) return; if (x.synced) return; /* удалено в общей базе */ next.push(x); });
@@ -3138,7 +3141,7 @@ function analyse(canvas, mergeD) {
   }
   function countRender(st) {
     var r = st.cnt, out = [], del = r.grains.length - r.alive, tot = r.w * r.h;
-    r._lib = null; if (!r.pixCanvas) r.pixCanvas = st.canvas; try { var qh = cQualityHtml(r); if (qh) out.push(qh); } catch (eQ) { /* качество — подсказка */ }
+    r._lib = null; if (!r.pixCanvas) r.pixCanvas = st.canvas; try { var qh = cQualityHtml(r); if (qh) out.push(qh); } catch (eQ) { /* качество — подсказка */ } try { out.push(arOfferHtml(r)); } catch (eA) { /* подписи — по желанию */ }
     var dsum = 0, dn = 0; r.grains.forEach(function (g) { if (!g.del && g.group !== 'не руда') { dsum += r.upx ? g.dum : g.dpx; dn++; } });
     var U = r.upx || 1, un = r.upx ? 'мкм' : 'px', ua = r.upx ? 'мкм²' : 'px²';
     var oreG = r.grains.filter(function (g) { return !g.del && g.group !== 'не руда'; });
@@ -3176,6 +3179,7 @@ function analyse(canvas, mergeD) {
     if (del) out.push('<p><button type="button" id="c-undo">Вернуть удалённые зёрна</button></p>');
     $('c-out').innerHTML = out.join('');
     try { countFillSample(r); } catch (e) { /* форма базы не обязательна */ }
+    var arb = $('c-ar-go'); if (arb) arb.addEventListener('click', function () { arb.disabled = true; arb.textContent = 'Читаю…'; setTimeout(function () { arDialog(st).catch(function (e) { console.warn('подписи', e); }).then(function () { arb.disabled = false; arb.textContent = 'Прочитать подписи'; }); }, 30); });
     var u = $('c-undo'); if (u) u.addEventListener('click', function () { r.grains.forEach(function (g) { g.del = false; }); countFinish(r); countRender(st); vDraw(performance.now()); });
     $('vcov').textContent = 'Подсчёт: ' + r.ore + ' рудных зёрен';
   }
@@ -4776,6 +4780,7 @@ function analyse(canvas, mergeD) {
       '<li><b>Съёмка.</b> Одинаковые настройки камеры и баланс белого; фокус по зёрнам; пересвет не больше 10 % площади руды (блок «Качество снимка»); освещение по Кёлеру; масштабная линейка в кадре. Снимок показывается как есть; кнопка ☀ под снимком делает тёмный снимок ярче только для просмотра.</li>' +
       '<li><b>Метка на срастании.</b> Если программа разделила зерно на две фазы (например, борнит и халькопирит), а вы считаете зерно одним минералом — отметьте его: обе фазы получат вашу метку и снова станут одним зерном.</li>' +
       '<li><b>Проба — несколько полей.</b> Снимайте 5–10 полей по всей площади аншлифа и добавляйте в отчёт с одинаковым названием пробы — программа покажет погрешность и сколько полей ещё нужно.</li>' +
+      '<li><b>Подписи на снимках.</b> Если вы подписываете минералы в графическом редакторе — напечатанное название или сокращение (Py, Cp, Cv, «Борнит»…) в светлой рамке и цветная (зелёная, бирюзовая, красная) стрелка к зерну, — в режиме «Зёрна» нажмите «Прочитать подписи». Программа прочитает их без интернета и предложит сделать метками; вы подтверждаете каждую. Исправленная надпись запоминается. Серые и чёрные стрелки программа не прослеживает — предложит ближайшее к рамке зерно, его нужно проверить.</li>' +
       '<li><b>Сила памяти.</b> Самые весомые метки — поставленные в карточке зерна (режим «Зёрна»). Если программа медленно перенимает ваши решения — выберите «×2» или «×3» в разделе «Обучение программы»; если одна метка «перекрашивает» слишком много зёрен — «×1». В карточке зерна видно, откуда решение: библиотека, ваши метки или нейросеть.</li>' +
       '<li><b>Резервная копия памяти.</b> «Экспорт» сохраняет метки с фото в файл — его можно перенести на другой компьютер или передать коллеге («Импорт»). Папку data рядом с программой тоже копируйте при переезде.</li>' +
       '</ol></details>' +
@@ -4803,7 +4808,7 @@ function analyse(canvas, mergeD) {
         (arr || []).forEach(function (x) {
           if (!x || C_MINS.indexOf(x.m) < 0 || ![x.b, x.rg, x.bg].every(function (v) { return typeof v === 'number' && isFinite(v); })) return;
           if (CREFS.some(function (y) { return y.img === x.img && y.fid === x.fid && y.m === x.m && cSetOf(y) === cSetOf(x); })) return;
-          var nx = { tx: Array.isArray(x.tx) && x.tx.length === 3 && x.tx.every(isFinite) ? x.tx : undefined, k2: x.k2 ? String(x.k2) : undefined, m: x.m, b: x.b, rg: x.rg, bg: x.bg, img: String(x.img || 'import'), fid: x.fid, px: x.px, py: x.py, set: x.set || CSET, t: x.t || Date.now(), pred: C_MINS.indexOf(x.pred) >= 0 ? x.pred : undefined, pc: typeof x.pc === 'number' ? x.pc : undefined, src: x.src === 'g' ? 'g' : undefined, ex: x.ex && typeof x.ex === 'object' ? x.ex : undefined }; CREFS.push(nx); add++;
+          var nx = { tx: Array.isArray(x.tx) && x.tx.length === 3 && x.tx.every(isFinite) ? x.tx : undefined, k2: x.k2 ? String(x.k2) : undefined, m: x.m, b: x.b, rg: x.rg, bg: x.bg, img: String(x.img || 'import'), fid: x.fid, px: x.px, py: x.py, set: x.set || CSET, t: x.t || Date.now(), pred: C_MINS.indexOf(x.pred) >= 0 ? x.pred : undefined, pc: typeof x.pc === 'number' ? x.pc : undefined, src: x.src === 'g' || x.src === 'img' ? x.src : undefined, ex: x.ex && typeof x.ex === 'object' ? x.ex : undefined }; CREFS.push(nx); add++;
           var pic = j.pics && j.pics[cRefId(x)]; if (typeof pic === 'string' && pic.indexOf('data:image/') === 0 && pic.length < 200000) cPicSave(nx, pic);
         });
         (j.merges || []).forEach(function (x) { if (x && x.img && Array.isArray(x.a) && Array.isArray(x.b) && !CMERGES.some(function (y) { return cMergeId(y) === cMergeId(x); })) { cMergeAdd({ img: x.img, a: x.a, b: x.b, t: x.t || Date.now() }); am++; } });
@@ -5680,6 +5685,278 @@ function analyse(canvas, mergeD) {
     box.textContent = t;
   }
   // ===== NEURO-END =====
+  // ===== ANNOREAD-BEGIN: подписи минералога на снимке (рамка с названием + стрелка) → метки после подтверждения =====
+  // Без интернета: рамка ищется по ровным строкам одного цвета; слово сравнивается с нарисованными названиями и сокращениями
+  // минералов (и с подписями, которые минералог уже подтверждал — «выученные»); стрелка прослеживается от рамки до конца.
+  var AR_ABBR = { 'пирит': ['Py', 'Pyr', 'Пир'], 'халькопирит': ['Cp', 'Ccp', 'Cph', 'Chp', 'Cpy', 'Хп', 'Хпр'], 'борнит': ['Bn', 'Bor', 'Бн'], 'ковеллин': ['Cv', 'Cov', 'Кв', 'Ков'],
+    'халькозин': ['Cc', 'Cct', 'Chc', 'Хз'], 'дигенит': ['Dg', 'Dig'], 'молибденит': ['Mo', 'Mol', 'Mlb', 'Мо', 'Мол'], 'сфалерит': ['Sp', 'Sph', 'Sl', 'Сф'], 'галенит': ['Gn', 'Gl', 'Gal', 'Гн', 'Гал'],
+    'магнетит': ['Mt', 'Mag', 'Mgt', 'Мт'], 'гематит': ['Hm', 'Hem', 'Гм', 'Гем'], 'гётит': ['Gt', 'Gth', 'Goe', 'Гёт'], 'гидроокислы Fe': ['Lm', 'Lim', 'Лим', 'Лимонит'], 'куприт': ['Cup', 'Cpr', 'Куп'],
+    'арсенопирит': ['Apy', 'Asp', 'Апи'], 'энаргит': ['En', 'Eng', 'Enr'], 'блёклая руда': ['Tn', 'Td', 'Ttr', 'Tnt', 'Блёклая'], 'золото': ['Au', 'Золото'], 'медь самородная': ['Cu', 'Медь'], 'марказит': ['Mrc', 'Mc'],
+    'пирротин': ['Po', 'Pyh', 'Пирр'], 'ильменит': ['Ilm', 'Il'], 'рутил': ['Rt', 'Ru'], 'пентландит': ['Pn', 'Pnt'], 'кубанит': ['Cbn', 'Cub'], 'антимонит': ['Stb', 'Sb', 'Стибнит'], 'киноварь': ['Cin', 'Cnb'],
+    'касситерит': ['Cst', 'Cas'], 'вольфрамит': ['Wf', 'Wol'], 'хромит': ['Chr', 'Chm'], 'никелин': ['Nc', 'Nik'], 'кобальтин': ['Cob', 'Cbt'], 'лёллингит': ['Lö', 'Lol'], 'висмут самородный': ['Bi', 'Висмут'],
+    'висмутин': ['Bis', 'Bmt'], 'миллерит': ['Mil'], 'герсдорфит': ['Gdf', 'Ger'], 'скуттерудит': ['Skt', 'Sku'], 'шеелит': ['Sch'], 'электрум': ['El', 'Elc'] };
+  var AR_FONTS = ['Arial, "Liberation Sans", sans-serif', 'Verdana, "DejaVu Sans", sans-serif', '"Times New Roman", "Liberation Serif", serif', 'Calibri, Carlito, sans-serif', '"Segoe UI", Tahoma, sans-serif', '"Courier New", monospace'];
+  var AR_H = 16, AR_TPL = null, AR_DONE = {};
+  var AR_MEM = (function () { try { var a = JSON.parse(localStorage.getItem('anshlif_ocr') || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } })();
+  function arSaveMem() { try { localStorage.setItem('anshlif_ocr', JSON.stringify(AR_MEM.slice(-400))); } catch (e) { /* нет места */ } }
+  function arNorm(M, w, h) { // маска текста → полоса высотой AR_H (усреднение по площади)
+    var W = Math.max(3, Math.min(200, Math.round(AR_H * w / h))), a = new Float32Array(W * AR_H), sx = w / W, sy = h / AR_H;
+    for (var j = 0; j < AR_H; j++) for (var i = 0; i < W; i++) {
+      var xa = Math.floor(i * sx), xb = Math.max(xa + 1, Math.floor((i + 1) * sx)), ya = Math.floor(j * sy), yb = Math.max(ya + 1, Math.floor((j + 1) * sy)), s = 0, n = 0;
+      for (var y = ya; y < yb && y < h; y++) for (var x = xa; x < xb && x < w; x++) { s += M[y * w + x]; n++; }
+      a[j * W + i] = n ? s / n : 0;
+    }
+    return { W: W, a: a };
+  }
+  function arCropMask(M, w, h) { // обрезка маски по тексту; null — текста нет
+    var lab = new Int32Array(w * h).fill(-1), sz = [], st = [], k, p, q;
+    for (k = 0; k < w * h; k++) if (M[k] && lab[k] < 0) { var id = sz.length, n0 = 0; lab[k] = id; st.push(k); while (st.length) { p = st.pop(); n0++; var px = p % w, py = (p - px) / w; for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) { var nx = px + dx, ny = py + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue; q = ny * w + nx; if (M[q] && lab[q] < 0) { lab[q] = id; st.push(q); } } } sz.push(n0); }
+    var big = 0; sz.forEach(function (v) { if (v > big) big = v; });
+    if (big) { M = M.slice(); for (k = 0; k < w * h; k++) if (M[k] && sz[lab[k]] < Math.max(3, big * 0.04)) M[k] = 0; } /* соринки (пыль, край рамки) — не буквы */
+    if (sz.length >= 3) { /* буквы стоят в одну строку и одной высоты; пятна, просвечивающие сквозь полупрозрачную рамку, — нет */
+      var bb = sz.map(function () { return [1e9, -1]; });
+      for (k = 0; k < w * h; k++) if (M[k]) { var yk = (k / w) | 0, L2 = bb[lab[k]]; if (yk < L2[0]) L2[0] = yk; if (yk > L2[1]) L2[1] = yk; }
+      var hs = [], cs = []; bb.forEach(function (v) { if (v[1] >= 0) { hs.push(v[1] - v[0] + 1); cs.push((v[0] + v[1]) / 2); } });
+      function md(a) { a = a.slice().sort(function (p1, p2) { return p1 - p2; }); return a[a.length >> 1]; }
+      if (hs.length >= 3) { var mh = md(hs), mc = md(cs);
+        for (k = 0; k < w * h; k++) if (M[k]) { var v2 = bb[lab[k]], hh2 = v2[1] - v2[0] + 1, cc2 = (v2[0] + v2[1]) / 2; if (hh2 > 1.9 * mh + 2 || Math.abs(cc2 - mc) > 0.6 * mh + 2) M[k] = 0; } }
+    }
+    var x0 = w, x1 = -1, y0 = h, y1 = -1, n = 0;
+    for (var y = 0; y < h; y++) for (var x = 0; x < w; x++) if (M[y * w + x]) { n++; if (x < x0) x0 = x; if (x > x1) x1 = x; if (y < y0) y0 = y; if (y > y1) y1 = y; }
+    if (n < 12 || x1 - x0 < 3 || y1 - y0 < 5) return null;
+    var cw = x1 - x0 + 1, ch = y1 - y0 + 1, C = new Uint8Array(cw * ch);
+    for (y = 0; y < ch; y++) for (x = 0; x < cw; x++) C[y * cw + x] = M[(y + y0) * w + x + x0];
+    return { m: C, w: cw, h: ch };
+  }
+  function arTemplates() { // нарисованные названия и сокращения всех минералов разными шрифтами
+    if (AR_TPL) return AR_TPL;
+    AR_TPL = []; var cv = document.createElement('canvas'), x = cv.getContext('2d', { willReadFrequently: true }); cv.width = 900; cv.height = 90;
+    CM.forEach(function (m) {
+      var nm = (m.name || m.k).split(' (')[0], cap = nm.charAt(0).toUpperCase() + nm.slice(1), words = [cap, nm.toLowerCase(), nm.toUpperCase()].concat(AR_ABBR[m.k] || []), seen = {};
+      words.forEach(function (wd) { if (!wd || seen[wd]) return; seen[wd] = 1;
+        AR_FONTS.forEach(function (f) {
+          x.clearRect(0, 0, cv.width, cv.height); x.fillStyle = '#000'; x.font = '56px ' + f; x.textBaseline = 'middle'; x.fillText(wd, 10, 45);
+          var d = x.getImageData(0, 0, cv.width, cv.height).data, M = new Uint8Array(cv.width * cv.height);
+          for (var i = 0; i < M.length; i++) M[i] = d[i * 4 + 3] > 110 ? 1 : 0;
+          var c = arCropMask(M, cv.width, cv.height); if (c) { var nn = arNorm(c.m, c.w, c.h); AR_TPL.push({ m: m.k, wd: wd, W: nn.W, a: nn.a }); }
+        });
+      });
+    });
+    return AR_TPL;
+  }
+  function arDist(T, P) { // 0 — совпадает, 1 — ничего общего; учитывает пропорции и сдвиг ±1 px
+    var ar = Math.abs(Math.log(T.W / P.W)); if (ar > 0.5) return 9;
+    var W = T.W, R = new Float32Array(W * AR_H), k = P.W / W, i, j;
+    for (j = 0; j < AR_H; j++) for (i = 0; i < W; i++) { var xs = Math.min(P.W - 1, Math.floor((i + 0.5) * k)); R[j * W + i] = P.a[j * P.W + xs]; }
+    var best = 9;
+    for (var dy = -1; dy <= 1; dy++) for (var dx = -1; dx <= 1; dx++) {
+      var num = 0, den = 0;
+      for (j = 0; j < AR_H; j++) for (i = 0; i < W; i++) { var jj = j + dy, ii = i + dx, p = jj >= 0 && jj < AR_H && ii >= 0 && ii < W ? R[jj * W + ii] : 0, t = T.a[j * W + i]; num += Math.abs(t - p); den += Math.max(t, p); }
+      var s = den ? num / den : 1; if (s < best) best = s;
+    }
+    return best + 0.25 * ar;
+  }
+  function arRead(T) { // лучшее слово; выученные подписи минералога — сильнее
+    var by = {};
+    function put(m, s, wd) { if (!by[m] || s < by[m].s) by[m] = { s: s, wd: wd }; }
+    AR_MEM.forEach(function (e) { try { var a = new Float32Array(e.a.map(function (v) { return v / 255; })); put(e.m, arDist(T, { W: e.W, a: a }) - 0.06, 'выучено'); } catch (er) { /* битая запись */ } });
+    arTemplates().forEach(function (p) { put(p.m, arDist(T, p), p.wd); });
+    var L = Object.keys(by).map(function (m) { return { m: m, s: by[m].s, wd: by[m].wd }; }).sort(function (a, b) { return a.s - b.s; });
+    if (!L.length) return null;
+    var s1 = L[0].s, s2 = L[1] ? L[1].s : 1, conf = Math.max(0, Math.min(1, (0.55 - s1) / 0.35)) * Math.max(0.3, Math.min(1, (s2 - s1) / 0.12));
+    return { m: L[0].m, wd: L[0].wd, s: s1, conf: conf, alt: L.slice(1, 3).map(function (z) { return z.m; }) };
+  }
+  function arPix(src) { var w = src.width, h = src.height, x = src.getContext('2d', { willReadFrequently: true }); return { w: w, h: h, d: x.getImageData(0, 0, w, h).data }; }
+  function arBoxes(P) { // прямоугольники одного цвета с текстом внутри (рамки подписей)
+    var w = P.w, h = P.h, d = P.d, runs = [], TOL = 28, y, x; /* 28 — с запасом на шум JPEG */
+    function near(i, c) { var a = Math.abs(d[i] - c[0]), b2 = Math.abs(d[i + 1] - c[1]), e = Math.abs(d[i + 2] - c[2]); return a <= TOL + 12 && b2 <= TOL + 12 && e <= TOL + 12 && a + b2 + e <= 2.5 * TOL; }
+    for (y = 1; y < h - 1; y++) {
+      var s = 0, c = null, sr = 0, sg = 0, sb = 0, n = 0;
+      for (x = 0; x <= w; x++) {
+        var i = (y * w + x) * 4;
+        if (x < w && c && near(i, c)) { sr += d[i]; sg += d[i + 1]; sb += d[i + 2]; n++; if (n < 64) c = [sr / n, sg / n, sb / n]; continue; } /* эталон строки — среднее начала прогона (шум JPEG) */
+        if (c && x - s >= 24 && Math.max(sr, sg, sb) / n >= 100) runs.push({ y: y, x0: s, x1: x - 1, c: [sr / n, sg / n, sb / n] });
+        if (x < w) { s = x; c = Math.max(d[i], d[i + 1], d[i + 2]) >= 100 ? [d[i], d[i + 1], d[i + 2]] : null; sr = d[i]; sg = d[i + 1]; sb = d[i + 2]; n = 1; } /* рамки подписей светлые (белые, серые); тёмный фон снимка — не рамка */
+      }
+    }
+    var byY = {}; runs.forEach(function (r) { (byY[r.y] = byY[r.y] || []).push(r); });
+    function fullAt(yy, R) { return (byY[yy] || []).some(function (q) { return Math.abs(q.x0 - R.x0) <= 4 && Math.abs(q.x1 - R.x1) <= 4 && Math.abs(q.c[0] - R.c[0]) <= TOL && Math.abs(q.c[1] - R.c[1]) <= TOL && Math.abs(q.c[2] - R.c[2]) <= TOL; }); }
+    var TOL0 = TOL; void TOL0;
+    var boxes = [];
+    runs.forEach(function (R) {
+      if (R.used || fullAt(R.y - 1, R)) return; /* начало рамки — первая ровная строка */
+      var y2 = R.y, txt = 0, lastFull = R.y, bad = 0;
+      function side(yy, x, dir) { for (var k = 1; k <= 7; k += 2) { var xx = x + dir * k; if (xx > R.x0 && xx < R.x1 && near((yy * w + xx) * 4, R.c)) return true; } return false; }
+      for (var yy = R.y + 1; yy < h && yy < R.y + 160; yy++) {
+        if (fullAt(yy, R)) { lastFull = yy; y2 = yy; bad = 0; continue; }
+        if (side(yy, R.x0, 1) && side(yy, R.x1, -1)) { txt++; y2 = yy; bad = 0; continue; }
+        if (++bad <= 4) continue; /* стрелка может заходить на край рамки */
+        break;
+      }
+      void lastFull;
+      if (y2 - R.y < 10 || txt < 4) return;
+      var b = { x0: R.x0, x1: R.x1, y0: R.y, y1: y2, c: R.c };
+      runs.forEach(function (q) { if (q.y >= b.y0 && q.y <= b.y1 && q.x0 >= b.x0 - 2 && q.x1 <= b.x1 + 2) q.used = true; });
+      boxes.push(b);
+    });
+    // рамка, разрезанная по вертикали (полупрозрачная заливка, буква у края строки), — склеивается
+    var merged = true;
+    while (merged) { merged = false;
+      for (var i1 = 0; i1 < boxes.length && !merged; i1++) for (var j1 = 0; j1 < boxes.length && !merged; j1++) { if (i1 === j1) continue; var A1 = boxes[i1], B1 = boxes[j1];
+        if (B1.x0 - A1.x1 >= 0 && B1.x0 - A1.x1 <= 10 && Math.abs(A1.y0 - B1.y0) <= 3 && Math.abs(A1.y1 - B1.y1) <= 10 && Math.abs(A1.c[0] - B1.c[0]) <= TOL && Math.abs(A1.c[1] - B1.c[1]) <= TOL && Math.abs(A1.c[2] - B1.c[2]) <= TOL) {
+          boxes[i1] = { x0: A1.x0, x1: B1.x1, y0: Math.min(A1.y0, B1.y0), y1: Math.max(A1.y1, B1.y1), c: A1.c }; boxes.splice(j1, 1); merged = true; } } }
+    return boxes;
+  }
+  function arArrowish(d, i, k) { // цвет стрелок: зелёный/бирюзовый, красный, синий — таких цветов у рудных минералов нет (k < 1 — мягче, для краёв линии)
+    var R = d[i], G = d[i + 1], B = d[i + 2];
+    return (G - R >= 45 * k && G >= 90 * k && G >= B - 15) || /* зелёный, бирюзовый (синий ковеллин — нет: у него B > G) */ (R - G >= 90 * k && R - B >= 90 * k && R >= 150 * k) || (B - R >= 100 * k && B - G >= 50 * k && B >= 150 * k);
+  }
+  function arBoxText(P, b) { // маска текста внутри рамки
+    var w = b.x1 - b.x0 + 1, h = b.y1 - b.y0 + 1, M = new Uint8Array(w * h), d = P.d, mx = 0, D = new Float32Array(w * h), x, y;
+    for (y = 0; y < h; y++) for (x = 0; x < w; x++) { var i = ((y + b.y0) * P.w + x + b.x0) * 4, v = arArrowish(d, i, 0.65) ? 0 : Math.max(Math.abs(d[i] - b.c[0]), Math.abs(d[i + 1] - b.c[1]), Math.abs(d[i + 2] - b.c[2])); D[y * w + x] = v; if (v > mx) mx = v; } /* цветная стрелка, заходящая в рамку, — не буквы */
+    if (mx < 60) return null; var thr = Math.max(30, Math.min(50, mx * 0.45)), Yb = b.c[0] + b.c[1] + b.c[2], nd = 0, nl = 0, SG = new Int8Array(w * h);
+    for (var k = 0; k < D.length; k++) if (D[k] > thr) { var i2 = ((((k / w) | 0) + b.y0) * P.w + (k % w) + b.x0) * 4, dk = d[i2] + d[i2 + 1] + d[i2 + 2] < Yb; SG[k] = dk ? 1 : -1; if (dk) nd++; else nl++; }
+    /* буквы одной полярности (тёмные на светлом или светлые на сером); что просвечивает сквозь полупрозрачную рамку — часто другой.
+       Возвращаются оба варианта (и смешанный) — выбирает распознавание */
+    var out = [], M2 = new Uint8Array(w * h), M3 = new Uint8Array(w * h);
+    for (k = 0; k < D.length; k++) { M[k] = SG[k] === 1 ? 1 : 0; M2[k] = SG[k] === -1 ? 1 : 0; M3[k] = SG[k] ? 1 : 0; }
+    [M, M2, M3].forEach(function (Z) { var c = arCropMask(Z, w, h); if (c) out.push(c); }); void nd; void nl;
+    return out.length ? out : null;
+  }
+  function arArrows(P, b, boxes) { // концы стрелок, выходящих из рамки (в пикселях исходного снимка)
+    var w = P.w, h = P.h, d = P.d, pad = 5, seeds = [], x, y, cs = [];
+    function chroma(i) { return Math.max(d[i], d[i + 1], d[i + 2]) - Math.min(d[i], d[i + 1], d[i + 2]); }
+    for (y = Math.max(0, b.y0 - pad); y <= Math.min(h - 1, b.y1 + pad); y++) for (x = Math.max(0, b.x0 - pad); x <= Math.min(w - 1, b.x1 + pad); x++) {
+      if (x > b.x0 + 1 && x < b.x1 - 1 && y > b.y0 + 1 && y < b.y1 - 1) continue;
+      var i = (y * w + x) * 4; if (arArrowish(d, i, 1)) { seeds.push(y * w + x); cs.push([d[i], d[i + 1], d[i + 2]]); }
+    }
+    if (seeds.length < 3) return [];
+    function med(k) { var v = cs.map(function (c) { return c[k]; }).sort(function (p, q) { return p - q; }); return v[v.length >> 1]; }
+    var A = [med(0), med(1), med(2)];
+    var fam = A[1] - A[0] >= 30 ? 'g' : A[0] > A[2] ? 'r' : 'b'; /* рамка и стрелки бывают разных оттенков одного цвета (зелёная рамка, бирюзовые стрелки) */
+    function isA(p) { var i = p * 4; if (!arArrowish(d, i, 0.65)) return false; var R = d[i], G = d[i + 1], B = d[i + 2]; return fam === 'g' ? G - R >= 29 : fam === 'r' ? R - G >= 58 : B - R >= 65; }
+    function inBox(xx, yy) { return boxes.some(function (q) { return xx > q.x0 + 1 && xx < q.x1 - 1 && yy > q.y0 + 1 && yy < q.y1 - 1; }); }
+    var dist = new Map(), par = new Map(), Q = [], qi = 0;
+    void chroma; seeds.forEach(function (p) { if (isA(p)) { dist.set(p, 0); par.set(p, -1); Q.push(p); } });
+    while (qi < Q.length && Q.length < 400000) {
+      var p = Q[qi++], px = p % w, py = (p - px) / w, dp = dist.get(p);
+      for (var dy = -3; dy <= 3; dy++) for (var dx = -3; dx <= 3; dx++) { /* разрывы тонкой линии в JPEG — до 2 px */
+        if (!dx && !dy) continue; var nx = px + dx, ny = py + dy; if (nx < 0 || ny < 0 || nx >= w || ny >= h) continue;
+        var q = ny * w + nx; if (dist.has(q) || inBox(nx, ny) || !isA(q)) continue;
+        dist.set(q, dp + Math.max(Math.abs(dx), Math.abs(dy))); par.set(q, p); Q.push(q); /* длина в пикселях, не в шагах */
+      }
+    }
+    var ends = [], minLen = 10;
+    dist.forEach(function (dv, p) {
+      if (dv < minLen) return; var px = p % w, py = (p - px) / w;
+      for (var dy = -2; dy <= 2; dy++) for (var dx = -2; dx <= 2; dx++) { var q = (py + dy) * w + px + dx, dq = dist.get(q); if (dq != null && dq > dv) return; }
+      ends.push({ p: p, x: px, y: py, d: dv });
+    });
+    ends.sort(function (a, c) { return c.d - a.d; });
+    var tips = [];
+    ends.forEach(function (e) { if (tips.some(function (t) { var q2 = (t.x - e.x) * (t.x - e.x) + (t.y - e.y) * (t.y - e.y); return q2 < 784 || (q2 < 2500 && e.d < t.d * 0.8); })) return; /* «усы» наконечника — не отдельные стрелки */
+      var q = e.p, k = 0; while (k < 8 && par.get(q) >= 0) { q = par.get(q); k++; }
+      var qx = q % w, qy = (q - qx) / w, L = Math.hypot(e.x - qx, e.y - qy) || 1; tips.push({ x: e.x, y: e.y, ux: (e.x - qx) / L, uy: (e.y - qy) / L, d: e.d }); });
+    return tips.filter(function (t) { var dx = Math.max(b.x0 - t.x, t.x - b.x1, 0), dy = Math.max(b.y0 - t.y, t.y - b.y1, 0); return t.d >= minLen && Math.hypot(dx, dy) >= 12; }); /* обрыв у самой рамки — не конец стрелки */
+  }
+  function arTipGrain(r, t, s, isArrowPx) { // зерно, на которое указывает стрелка: по лучу дальше острия, иначе ближайшее
+    var w = r.w, h = r.h;
+    function ok(q) { var g = q >= 0 && r.grains[q]; return g && !g.del && !g.anno && g.f; }
+    var KR = Math.max(16, Math.round(40 / s)); /* стрелка может кончаться у края тёмного зерна */
+    for (var k = 0; k <= KR; k++) {
+      var x = Math.round(t.x / s + t.ux * k), y = Math.round(t.y / s + t.uy * k); if (x < 0 || y < 0 || x >= w || y >= h) break;
+      var q = r.comp[y * w + x]; if (ok(q) && !isArrowPx(x, y)) return { q: q, at: [x, y] };
+    }
+    var X = Math.round(t.x / s), Y = Math.round(t.y / s), best = null, R2 = Math.round(60 / s), bd = 1e9;
+    for (var cy = Math.max(0, Y - R2); cy <= Math.min(h - 1, Y + R2); cy++) for (var cx = Math.max(0, X - R2); cx <= Math.min(w - 1, X + R2); cx++) { /* конус по направлению стрелки: тёмное зерно может распознаться лишь частично */
+      var vx = cx - X, vy = cy - Y, L = Math.hypot(vx, vy); if (L > R2 || L < 1 || vx * t.ux + vy * t.uy < 0.5 * L) continue;
+      var q3 = r.comp[cy * w + cx]; if (L < bd && ok(q3) && !isArrowPx(cx, cy)) { bd = L; best = { q: q3, at: [cx, cy] }; }
+    }
+    if (best) return best;
+    for (var rr = 1; rr <= Math.max(10, Math.round(14 / s)) && !best; rr++) for (var dy = -rr; dy <= rr && !best; dy++) for (var dx = -rr; dx <= rr; dx++) {
+      var xx = X + dx, yy = Y + dy; if (xx < 0 || yy < 0 || xx >= w || yy >= h) continue; var q2 = r.comp[yy * w + xx];
+      if (ok(q2) && !isArrowPx(xx, yy)) { best = { q: q2, at: [xx, yy] }; break; }
+    }
+    return best;
+  }
+  async function arSrc(st) { // исходный файл в полном разрешении (тонкие стрелки и мелкие буквы); иначе — снимок просмотра
+    var src = cPixSrc(st.cnt) || st.canvas;
+    if (st.orig) { try { var bm = await createImageBitmap(st.orig), k = Math.min(1, Math.sqrt(12e6 / (bm.width * bm.height))), c = document.createElement('canvas'); c.width = Math.round(bm.width * k); c.height = Math.round(bm.height * k); c.getContext('2d', { willReadFrequently: true }).drawImage(bm, 0, 0, c.width, c.height); if (c.width >= src.width) return c; } catch (e) { /* формат только для ядра программы */ } }
+    return src;
+  }
+  function arScan(st, src) { // все подписи снимка: [{box, text, read, tips:[{at}], prev}]
+    var r = st.cnt; src = src || cPixSrc(r) || st.canvas; if (!r || !src) return [];
+    var P = arPix(src), s = P.w / r.w, boxes = arBoxes(P), out = [], D = cRGBA(r);
+    boxes.forEach(function (b) {
+      var TT = arBoxText(P, b); if (!TT) return;
+      var N = null, rd = null; TT.forEach(function (T) { var n2 = arNorm(T.m, T.w, T.h), r2 = arRead(n2); if (r2 && (!rd || r2.s < rd.s)) { rd = r2; N = n2; } });
+      if (!rd || rd.s > 0.45) return; /* не похоже ни на одно название — не подпись */
+      var tips = arArrows(P, b, boxes);
+      var isArrowPx = function (x, y) { return !!D && arArrowish(D, (y * r.w + x) * 4, 0.8); }; /* пиксели цвета стрелки — сама стрелка, не зерно */
+      var hits = [], near0 = false; tips.forEach(function (t) { var g = arTipGrain(r, t, s, isArrowPx); if (g && !hits.some(function (z) { return z.q === g.q; })) hits.push(g); });
+      if (!hits.length) { /* цветной стрелки нет (серая, чёрная): ближайшее рудное зерно у рамки — только как предложение */
+        var bx0 = Math.floor(b.x0 / s), bx1 = Math.ceil(b.x1 / s), by0 = Math.floor(b.y0 / s), by1 = Math.ceil(b.y1 / s), R0 = Math.round(40 / s) + 4, bestD = 1e9, bh = null;
+        for (var yy = Math.max(0, by0 - R0); yy <= Math.min(r.h - 1, by1 + R0); yy++) for (var xx = Math.max(0, bx0 - R0); xx <= Math.min(r.w - 1, bx1 + R0); xx++) {
+          if (xx >= bx0 && xx <= bx1 && yy >= by0 && yy <= by1) continue; var q = r.comp[yy * r.w + xx], g0 = q >= 0 && r.grains[q];
+          if (!g0 || g0.del || g0.anno || !g0.f || isArrowPx(xx, yy)) continue;
+          var dd = Math.max(bx0 - xx, xx - bx1, 0) + Math.max(by0 - yy, yy - by1, 0); if (dd < bestD) { bestD = dd; bh = { q: q, at: [xx, yy] }; }
+        }
+        if (bh) { hits.push(bh); near0 = true; }
+      }
+      var pv = document.createElement('canvas'), pk = Math.min(1, 160 / (b.x1 - b.x0 + 1)); pv.width = Math.max(1, Math.round((b.x1 - b.x0 + 1) * pk)); pv.height = Math.max(1, Math.round((b.y1 - b.y0 + 1) * pk));
+      try { pv.getContext('2d').drawImage(src, b.x0, b.y0, b.x1 - b.x0 + 1, b.y1 - b.y0 + 1, 0, 0, pv.width, pv.height); } catch (e) { /* превью не обязательно */ }
+      out.push({ box: b, norm: N, read: rd, hits: hits, near: near0, tips: tips, prev: pv.toDataURL() });
+    });
+    out.sort(function (a, c) { return a.read.s - c.read.s; });
+    var keep = []; out.forEach(function (it) { var b = it.box; if (keep.some(function (k) { var q = k.box, ix = Math.min(b.x1, q.x1) - Math.max(b.x0, q.x0), iy = Math.min(b.y1, q.y1) - Math.max(b.y0, q.y0); return ix > 0 && iy > 0 && ix * iy > 0.3 * Math.min((b.x1 - b.x0) * (b.y1 - b.y0), (q.x1 - q.x0) * (q.y1 - q.y0)); })) return; keep.push(it); });
+    return keep.sort(function (a, c) { return a.box.y0 - c.box.y0 || a.box.x0 - c.box.x0; });
+  }
+  function arOfferHtml(r) {
+    var key = r.imgKey || 'img';
+    if (AR_DONE[key]) return '<p class="note">Подписи минералога на этом снимке прочитаны: поставлено меток — ' + AR_DONE[key].n + (AR_DONE[key].learned ? ', выучено новых надписей — ' + AR_DONE[key].learned : '') + '. <button type="button" id="c-ar-go">Прочитать ещё раз</button></p>';
+    var n = r.grains.filter(function (g) { return g.anno && !g.del; }).length;
+    return '<div class="qual ar-offer"><b>Подписи на снимке.</b> Если на снимке есть рамки с названиями минералов и стрелки (как у минералога), программа прочитает их и предложит сделать метками — вы подтверждаете каждую.' +
+      (n ? ' Найдено рамок: ' + n + '.' : '') + ' <button type="button" id="c-ar-go">Прочитать подписи</button></div>';
+  }
+  async function arDialog(st) {
+    var r = st.cnt; if (!r) return;
+    var L; try { L = arScan(st, await arSrc(st)); } catch (e) { console.warn('подписи', e); L = []; }
+    var dlg = document.createElement('dialog'); dlg.className = 'pc-dlg ar-dlg';
+    var opts = C_MINS.filter(function (k) { return k !== 'не руда'; });
+    var rows = L.map(function (it, i) {
+      var conf = Math.round(it.read.conf * 100);
+      return '<tr><td><input type="checkbox" class="ar-on" data-i="' + i + '"' + (it.hits.length && !it.near && it.read.conf >= 0.3 ? ' checked' : '') + ' aria-label="Принять подпись ' + (i + 1) + '"></td>' +
+        '<td><img src="' + it.prev + '" alt="подпись ' + (i + 1) + '" style="max-width:160px;max-height:48px;border:1px solid var(--line,#ccc)"></td>' +
+        '<td><select class="ar-m" data-i="' + i + '" aria-label="Минерал подписи ' + (i + 1) + '">' + opts.map(function (k) { return '<option' + (k === it.read.m ? ' selected' : '') + '>' + k + '</option>'; }).join('') + '</select>' +
+        '<div class="note">прочитано: «' + it.read.wd + '» · уверенность ' + conf + ' %' + (conf < 50 && it.read.alt.length ? ' · может быть: ' + it.read.alt.join(', ') : '') + '</div></td>' +
+        '<td>' + (it.near ? '<span style="color:var(--warn)">цветная стрелка не найдена — предложено ближайшее зерно у рамки, проверьте</span>' : it.hits.length ? 'стрелок → зёрен: <b>' + it.hits.length + '</b>' : '<span style="color:var(--warn)">стрелка не найдена — метки не будет, но надпись программа запомнит</span>') + '</td></tr>';
+    }).join('');
+    dlg.innerHTML = '<div class="pc-top"><b>Подписи минералога на снимке</b></div>' +
+      (L.length ? '<p class="note">Проверьте каждую строку: минерал можно исправить в списке, лишнее — снять галочку. Подтверждённые подписи станут метками зёрен, на которые указывают стрелки, а сама надпись запомнится: в следующий раз программа прочитает её увереннее.</p>' +
+        '<div style="max-height:60vh;overflow:auto"><table class="ctab"><tr><th></th><th>Надпись</th><th>Минерал</th><th>Стрелки</th></tr>' + rows + '</table></div>'
+        : '<p class="note">Рамок с названиями минералов не найдено. Программа читает напечатанные подписи в рамке одного цвета (как в графическом редакторе); рукописные надписи и текст прямо на зёрнах не читаются.</p>') +
+      '<p><button type="button" id="ar-ok"' + (L.length ? '' : ' hidden') + '>Сделать метками</button> <button type="button" id="ar-x">Закрыть</button> <span id="ar-st" class="note"></span></p>';
+    document.body.append(dlg); dlg.showModal();
+    dlg.addEventListener('close', function () { dlg.remove(); });
+    dlg.querySelector('#ar-x').addEventListener('click', function () { dlg.close(); });
+    dlg.querySelector('#ar-ok').addEventListener('click', function () {
+      var c = st.cnt, n = 0, learned = 0, todo = [];
+      L.forEach(function (it, i) {
+        if (!dlg.querySelector('.ar-on[data-i="' + i + '"]').checked) return;
+        var m = dlg.querySelector('.ar-m[data-i="' + i + '"]').value;
+        // надпись — в «выученные»: в следующий раз читается увереннее (и с исправленным минералом)
+        var q8 = Array.prototype.map.call(it.norm.a, function (v) { return Math.round(v * 255); });
+        if (!AR_MEM.some(function (e) { return e.m === m && e.W === it.norm.W && arDist(it.norm, { W: e.W, a: new Float32Array(e.a.map(function (v) { return v / 255; })) }) < 0.05; })) { AR_MEM.push({ m: m, W: it.norm.W, a: q8, t: Date.now() }); learned++; }
+        it.hits.forEach(function (hh) { todo.push({ m: m, at: hh.at }); });
+      });
+      arSaveMem();
+      todo.forEach(function (z) { var q = c.comp[z.at[1] * c.w + z.at[0]]; if (q >= 0 && c.grains[q] && !c.grains[q].del) { cLabelGrain(st, q, z.m, z.at, 'img'); n++; } });
+      AR_DONE[c.imgKey || 'img'] = { n: n, learned: learned };
+      dlg.close(); countRender(st); try { vDraw(performance.now()); } catch (e) { /* вид */ }
+    });
+  }
+  window.anshlifAr = async function () { var st = state[V.kind], S = await arSrc(st); return arScan(st, S).map(function (it) { return { m: it.read.m, wd: it.read.wd, s: +it.read.s.toFixed(3), conf: +it.read.conf.toFixed(2), box: [it.box.x0, it.box.y0, it.box.x1, it.box.y1], hits: it.hits.map(function (h) { return h.at; }), near: !!it.near, tips: it.tips.map(function (t) { return [t.x, t.y, t.d]; }), s: st.cnt.w, sw: S.width, w: st.cnt.w }; }); }; /* для проверки */
+  // ===== ANNOREAD-END =====
 
 
 
